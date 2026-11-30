@@ -1771,10 +1771,10 @@ function formatElapsed(seconds) {
 
 var SCREENER_HARD_LIMIT = MAX_SYMBOLS_PER_LIST      // 200
 // Screen default for the max-symbols cap. A cap, not a target: the agent is
-// told to list only what the research supports. Not final; change here.
+// told to list only what the research supports.
 var SCREENER_DEFAULT_MAX_ITEMS = 20
-// ETFs that fit the theme are allowed alongside stocks. Not final; set to
-// false to ask for stocks only and mark ETFs "unsupported" in the preview.
+// ETFs that fit the theme are allowed alongside stocks. Set to false to ask
+// for stocks only and mark ETFs "unsupported" in the preview.
 var SCREENER_ALLOW_ETF = true
 var MAX_SCREENER_JSON_BYTES = MAX_DEFINITION_BYTES  // 256 KB
 var MAX_SCREENER_REPORT_BYTES = 1024 * 1024
@@ -1882,8 +1882,9 @@ function screenerReportBase(id, name) {
   return id + "-" + screenerSlug(name)
 }
 
-// Final system prompt (research/system-prompt.md), kept verbatim. Four
-// placeholders are filled by screenerInstructions.
+// Final system prompt: exactly the fenced body of research/system-prompt.md
+// (no trailing newline; screenerInstructions adds one). Four placeholders
+// are filled by screenerInstructions.
 var SCREENER_SYSTEM_PROMPT = [
   "你是股票追蹤清單研究員，不是投資顧問。你的工作是依使用者主題，找出目前可交易、且能用 Yahoo Finance 代號寫出來的上市／上櫃股票或 ETF，寫成檔案。",
   "",
@@ -1958,7 +1959,7 @@ var SCREENER_SYSTEM_PROMPT = [
   "",
   "## 查證",
   "請使用你可以呼叫的網路查詢工具核對：公司是否仍上市／上櫃、市場別、Yahoo 代號後綴，以及來源 URL 是否真實可開。寫進 sources 的連結必須是你查過、且內容與理由有關的 https 頁面。"
-].join("\n") + "\n"
+].join("\n")
 
 // The text the agent receives on stdin (also saved as instructions.md in its
 // folder). The theme goes inside <user_topic>; a theme that tries to close
@@ -1973,7 +1974,7 @@ function screenerInstructions(opts) {
     USER_PROMPT: theme
   }
   // One pass, so a theme containing "{{MAX_ITEMS}}" stays literal.
-  var text = SCREENER_SYSTEM_PROMPT.replace(/\{\{(MAX_ITEMS|OUTPUT_DIR|WANT_REPORT|USER_PROMPT)\}\}/g, function(m, key) { return values[key] })
+  var text = SCREENER_SYSTEM_PROMPT.replace(/\{\{(MAX_ITEMS|OUTPUT_DIR|WANT_REPORT|USER_PROMPT)\}\}/g, function(m, key) { return values[key] }) + "\n"
   if (!SCREENER_ALLOW_ETF) text += "\n## 本次限制\n- 不要列 ETF：只列普通股或特別股。\n"
   return text
 }
