@@ -29,6 +29,7 @@ Column {
 
   function statusText() {
     if (busyElsewhere) return "Agent busy with " + runner.runningSymbol
+    if (runner.blocked) return "Agent busy generating a watchlist from a prompt"
     var r = result
     if (!r) return "Pick a prompt to analyse " + (quote ? quote.symbol : "") + " with the local agent"
     var name = r.prompt || "Analysis"
@@ -372,7 +373,7 @@ Column {
         required property var modelData
         stocks: detail.stocks
         text: modelData.name
-        active: !detail.runner.running
+        active: !detail.runner.running && !detail.runner.blocked
         selected: detail.result !== null && detail.result.prompt === modelData.name
         onClicked: detail.stocks.runAgent(modelData.name, modelData.prompt)
       }
@@ -389,7 +390,7 @@ Column {
       anchors.leftMargin: Style.space(8)
       anchors.right: parent.right
       anchors.rightMargin: Style.space(8)
-      enabled: !detail.runner.running
+      enabled: !detail.runner.running && !detail.runner.blocked
       placeholderText: "Custom prompt — {symbol} {name} {price} {changePct} {quote} … ⏎ to run"
       foreground: detail.stocks.textColor
       font.family: detail.stocks.fontFamily

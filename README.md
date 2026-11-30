@@ -13,6 +13,7 @@
 - **個股快覽**：區間圖（SMA20、近期支撐／壓力）、技術面白話（趨勢、SMA20/50、RSI14、成交量）、完整數據，以及用你電腦上的 AI 工具產生快評。
 - 支援台股與其他亞洲市場（`2330.TW` 或 `TW:2330`）。報價與匯率來自 Yahoo Finance，**免 API 金鑰**，並會快取，重開 shell 後先顯示上次資料。
 - 自選股存在 JSON 檔，可匯入／匯出，也能用 GitHub gist 同步。
+- **依 Prompt 產生追蹤清單**：輸入一個研究主題（例如「台股 AI 伺服器散熱供應鏈」），讓你電腦上的 AI 工具研究後列出相關股票／ETF，預覽、勾選後**新增**成一個清單，不會動到既有清單。
 
 ![報價總表：每列一檔股票，含漲跌、日區間條、52 週位置與 1D 走勢](preview-table.png)
 
@@ -39,7 +40,7 @@ omarchy plugin add https://github.com/siygle/omarchy-stock-hq.git --enable
 選配：
 
 - 已登入的 [`gh`](https://cli.github.com) CLI：gist 同步
-- AI 命令列工具（`claude`、`codex`、`gemini`…）：AI 快評
+- AI 命令列工具（`claude`、`codex`、`gemini`…）：AI 快評、依 Prompt 產生追蹤清單
 
 外掛預設在工作列中間。移到右邊：
 
@@ -70,6 +71,7 @@ omarchy bar move io.github.siygle.stock-hq --section right
 | 總表 | 點欄位標題 | 排序。多數欄位是遞減 → 遞增 → 清單原順序；`Symbol` 先遞增。目前排序的標題會標出來，並記住 |
 | 總表 | 右鍵欄位標題 | 回到清單原順序 |
 | 總表 | 清單 chips / `+ List` | 切換或新增清單。清單很多時可用滾輪或兩側的 `‹` `›` |
+| 總表 | `+ From prompt` | 依主題讓 AI 產生一個新清單，見 [依 Prompt 產生追蹤清單](#依-prompt-產生追蹤清單)。執行中這顆會顯示 `Prompt list… 經過時間`，完成後顯示 `Prompt list ready` |
 | 總表 | 清單名稱欄按 Enter | 為目前清單改名 |
 | 總表 | `Delete list` | 刪除目前清單。只剩一個清單時不會出現 |
 | 總表 | 滑過一列，`✎` / `×` | 改寫或移除代號 |
@@ -166,6 +168,43 @@ omarchy bar set io.github.siygle.stock-hq agentPrompts '[{"name":"繁中快評",
 
 已經寫了 `{quote}` 的提問會照填完的原文送出。沒寫的（例如直接打「這支股票近期的風險？」）會自動在前面加上目前代號與最新報價，所以仍然知道在問哪一檔。
 
+### 依 Prompt 產生追蹤清單
+
+總表清單列的 `+ From prompt` 打開這一頁：
+
+1. 輸入主題，例如 `台股 AI 伺服器散熱供應鏈`。
+2. `Max symbols` 是**上限，不是目標**：預設 `20`，可填 1–200。AI 依研究結果決定要列幾檔，超過上限的部分外掛會截掉並註明。這個數字會記住（`screenerMaxItems`）。
+3. 要的話勾 `Research report`，另外產生一份繁中研究報告（主題範圍、入選、落選、風險、來源）。
+4. 按 `Start research`（或在主題欄按 Enter）。工作在背景跑，可以關掉面板或去看別的清單，回來時進度還在；`Cancel` 可中止。同一時間只會跑一個 AI 行程：快覽的 AI 快評正在跑時不能開始，反之亦然。
+5. 完成後進入預覽：每列有代號、名稱、理由、市場與來源數，以及 Yahoo 查價結果（`✓ Yahoo`、`Not found`、`Yahoo error`、`Unsupported type`）。**查無（Not found）或查價失敗的代號預設仍勾選**，加入後總表會顯示 `Not Found`，你可以先取消勾選。指數、加密貨幣等非股票／ETF 標為 `Unsupported type`，預設不勾。
+6. 可改清單名稱，按 `Add as list` **新增一個清單**並切過去；已有 50 個清單時不能新增。`Discard` 放棄，不改任何清單。有報告時 `Open report ↗` 用系統預設程式開啟。
+
+之後它就是一般清單，可改名、刪除、匯出、gist 同步（開了 gist 時，新增會推上去，和 `+ List` 一樣）。
+
+**AI 怎麼跑。** 外掛在 `~/.local/share/omarchy-stock-hq/screener/<工作ID>/`（`0700`）建一個新的工作資料夾，`cd` 進去執行 AI 工具，把說明與主題從 stdin 傳過去（也存成該資料夾的 `instructions.md`），**不放在命令列參數上**。AI 必須把結果寫成該資料夾裡的 `watchlist.json`（有勾報告時再加 `report.md`）；它印到 stdout 的內容只當進度日誌，以純文字顯示。
+
+**用哪個工具。** 預設沿用 `agentCommand`。若 `agentCommand` 是預設的 Claude 指令，這個功能會改用 `["claude","-p","--allowedTools=WebSearch,WebFetch,Write"]`，因為它需要在工作資料夾寫檔（Claude Code 只能寫它啟動的資料夾）。其他工具請確認它能上網查資料、也能在目前資料夾寫檔，必要時另設 `screenerCommand`：
+
+```sh
+# codex：允許寫入工作資料夾
+omarchy bar set io.github.siygle.stock-hq screenerCommand '["codex","exec","--full-auto"]' --json
+# 預設檔數上限
+omarchy bar set io.github.siygle.stock-hq screenerMaxItems 30
+```
+
+沒有網路搜尋工具的 CLI 也能跑，但結果會差很多。找不到指令時，頁面會說明並停止。
+
+**結果怎麼檢查。** AI 的輸出一律當作不可信資料：
+
+- `watchlist.json` 超過 256 KB、不是合法 JSON（包括包在 Markdown 圍欄裡）、缺 `version` / `name` / `items` 或 `version` 不是 `1` 時，整份不用，並顯示原因；工作資料夾會留著方便檢查。
+- 其餘問題只丢掉該列並在預覽註明：代號不合規則、重複、沒有理由、沒有任何 `https` 來源、指數或加密貨幣、清單外的市場（例如 `.L`、`.AS`）。
+- 代號必須帶 Yahoo 後綴：上市 `2330.TW`、上櫃 `6488.TWO`、港股四碼 `0700.HK`、美股股別用連字號 `BRK-B`。只有 `market` 是 `TW` / `TWO` 的純數字代號會自動補後綴；其他沒有後綴的（美股除外）直接丢掉，因為 Yahoo 上的裸 `2330` 是另一家公司。
+- 允許的市場：`US` `TW` `TWO` `HK` `JP` `KR` `KQ` `SS` `SZ` `SG` `TH` `ID` `MY` `AU`。股票與 ETF 都可以。
+- 名稱、理由都當純文字（清單名 80 字、公司名 128 字、理由 500 字）。來源只收 `https`，會去掉帳密與像 token 的參數，最多 5 筆；外掛不會從預覽開啟這些連結。
+- 報告上限 1 MB，只會以檔案開啟，不在面板裡渲染。
+
+**存在哪裡。** 加入的清單和其他清單一樣只有名稱和代號。完整結果（理由、來源、原始主題、清洗註記）另存在 `~/.local/share/omarchy-stock-hq/reports/<工作ID>-<名稱>.json`，有報告時同名 `.md`，都是 `0600`（資料夾 `0700`）。存好後工作資料夾會刪掉；結果被拒絕時則保留。關掉 shell 會中斷進行中的工作。
+
 ### 其他設定
 
 ```sh
@@ -194,6 +233,8 @@ omarchy bar set io.github.siygle.stock-hq compact true --json
 | `gistFile` | `stocks.json` | gist 裡的檔名 |
 | `agentCommand` | `["claude","-p","--allowedTools=WebSearch,WebFetch"]` | AI 工具的參數；提問走 stdin |
 | `agentPrompts` | Quick take / Technical / News & catalysts | `[{"name": …, "prompt": …}]` |
+| `screenerCommand` | 未設（沿用 `agentCommand`；預設 Claude 指令會加上 `Write`） | 依 Prompt 產生清單用的 AI 工具參數；說明走 stdin |
+| `screenerMaxItems` | `20` | 依 Prompt 產生清單的檔數上限（1–200），是上限不是目標 |
 | `openInApp` | `true` | 裝了 stock-hq-app 時要不要顯示連結 |
 
 ### 給快捷鍵用的指令
@@ -219,7 +260,9 @@ omarchy-shell io.github.siygle.stock-hq analyze AAPL
 
 **AI 快評沒反應？** 先在終端機確認 `claude`（或你設的工具）能直接執行，再用 `agentCommand` 換成你有的工具。
 
-**我的資料誰讀得到？** 自選清單、快取、匯出檔與 AI 答案都是擁有者專用（檔案 `0600`、資料夾 `0700`）。
+**我的資料誰讀得到？** 自選清單、快取、匯出檔、AI 答案與依 Prompt 產生的結果都是擁有者專用（檔案 `0600`、資料夾 `0700`）。
+
+**依 Prompt 產生清單失敗，說 the agent did not write watchlist.json？** 你的 AI 工具大概沒有寫檔權限。Claude 用預設指令即可；codex 請設 `screenerCommand` 為 `["codex","exec","--full-auto"]`。工作資料夾會保留，可打開看 AI 做了什麼。
 
 **顏色怎麼來？** 跟隨目前主題的 `colors.toml`。可用 `upColor` / `downColor` 自訂。
 
@@ -234,7 +277,7 @@ omarchy plugin remove io.github.siygle.stock-hq
 在這個儲存庫的根目錄：
 
 ```sh
-node --test test/model.test.js
+node --test test/*.test.js
 /usr/lib/qt6/bin/qmllint -I /usr/share/omarchy/shell *.qml
 omarchy plugin validate "$PWD"
 omarchy plugin add "$PWD" --enable
@@ -245,7 +288,9 @@ qs log -p /usr/share/omarchy/shell --tail 100
 
 `omarchy plugin add "$PWD"` 會把一份複本裝進 `~/.config/omarchy/plugins/`。QML 依 shell 行程快取，改完要重啟 shell 才會載入。
 
-`Model.js` 放所有不需要 QML 的邏輯（解析、格式化、匯率、圖表幾何、清單、技術指標、表格、gist 與 agent 指令），可以用 Node 直接測。`Panel.qml` 管狀態，`QuoteTable.qml` 是總表，`DetailView.qml` 是快覽，`GistSync.qml` 與 `AgentRunner.qml` 分別包 `gh` 與 AI 行程。
+`Model.js` 放所有不需要 QML 的邏輯（解析、格式化、匯率、圖表幾何、清單、技術指標、表格、gist 與 agent 指令），可以用 Node 直接測。`Panel.qml` 管狀態，`QuoteTable.qml` 是總表，`DetailView.qml` 是快覽，`ScreenerView.qml` 是依 Prompt 產生清單的頁面，`GistSync.qml`、`AgentRunner.qml` 與 `ScreenerJob.qml` 分別包 `gh`、AI 快評與依 Prompt 產生清單的行程。
+
+`test/*.test.js` 需要 Node 18+；QML 部分（qmllint、`qmltestrunner` offscreen）需要 Qt 6 的 `qmllint` 與 `qmltestrunner`（`/usr/lib/qt6/bin/`），沒有時那幾項會略過或失敗。`test/fixtures/fake-agent-*.sh` 是假的 AI 工具，用來測合法與畸形的 `watchlist.json`。
 
 ## 致謝
 

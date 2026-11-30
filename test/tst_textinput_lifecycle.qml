@@ -49,6 +49,24 @@ TestCase {
       active: Model.settingsPageLive(harness.opened, harness.page)
       sourceComponent: settingsPage
     }
+    Loader {
+      active: Model.screenerPageLive(harness.opened, harness.page)
+      sourceComponent: screenerPage
+    }
+  }
+
+  // Same shape as ScreenerView.qml: each field has its own Loader gated on
+  // the page being live plus the job phase that shows it.
+  property string screenerPhase: "idle"
+  Component {
+    id: screenerPage
+    Item {
+      readonly property bool live: Model.screenerPageLive(harness.opened, harness.page)
+      readonly property bool form: harness.screenerPhase === "idle" || harness.screenerPhase === "failed"
+      Loader { active: parent.live && parent.form; sourceComponent: Component { TextField { objectName: "screenerPrompt" } } }
+      Loader { active: parent.live && parent.form; sourceComponent: Component { TextField { objectName: "screenerMax" } } }
+      Loader { active: parent.live && harness.screenerPhase === "preview"; sourceComponent: Component { TextField { objectName: "screenerListName" } } }
+    }
   }
 
   Component {
@@ -111,6 +129,23 @@ TestCase {
     compare(names(), "addSymbols,listName")
     page = "detail"
     compare(names(), "agentPrompt")
+  }
+
+  function test_screenerFieldsFollowPageAndPhase() {
+    opened = true
+    page = "screener"
+    screenerPhase = "idle"
+    compare(names(), "screenerMax,screenerPrompt")
+    screenerPhase = "running"
+    compare(names(), "")
+    screenerPhase = "preview"
+    compare(names(), "screenerListName")
+    page = "list"
+    compare(names(), "addSymbols,listName")
+    page = "screener"
+    opened = false
+    compare(names(), "")
+    screenerPhase = "idle"
   }
 
   function test_closingPanelDestroysTheActivePage() {

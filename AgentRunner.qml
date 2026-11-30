@@ -12,6 +12,8 @@ Item {
   visible: false
 
   property var command: Model.DEFAULT_AGENT_COMMAND
+  // A prompt-watchlist job owns the agent: one agent process at a time.
+  property bool blocked: false
   readonly property string cacheDir: {
     var base = Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")
     return base + "/omarchy-stocks/agent"
@@ -47,7 +49,7 @@ Item {
 
   // Returns false when another run is in flight.
   function run(quote, promptName, template) {
-    if (!quote || agentProc.running) return false
+    if (!quote || agentProc.running || blocked) return false
     var symbol = quote.symbol
     var prompt = Model.agentPrompt(template, quote)
     runningSymbol = symbol

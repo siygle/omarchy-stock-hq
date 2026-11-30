@@ -81,6 +81,8 @@ TestCase {
         quote("2330.TW", "台積電", 980, 1002, -22)
       ],
       gistSync: gist,
+      screener: { phase: "idle", busy: false, elapsed: "" },
+      showScreener: function() {},
       trendColor: function(q) { return q.change < 0 ? "#f7768e" : "#9ece6a" },
       directionColor: function(series) { return "#9ece6a" },
       showSettings: function() {},

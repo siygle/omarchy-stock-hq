@@ -311,6 +311,19 @@ Column {
         onClicked: table.stocks.addWatchlist()
       }
 
+      // Watchlist from prompt; doubles as the job's status while it runs.
+      Chip {
+        anchors.verticalCenter: parent.verticalCenter
+        stocks: table.stocks
+        readonly property var job: table.stocks.screener
+        text: job.busy ? "Prompt list… " + job.elapsed
+          : job.phase === "preview" ? "Prompt list ready"
+          : job.phase === "failed" ? "Prompt list failed"
+          : "+ From prompt"
+        selected: job.busy || job.phase === "preview"
+        onClicked: table.stocks.showScreener()
+      }
+
       TextField {
         id: listNameField
         width: Style.space(130)

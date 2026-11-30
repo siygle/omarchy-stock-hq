@@ -65,6 +65,10 @@ Panel {
   property var appProbe: ({ path: "", handler: "", available: false })
   readonly property bool appAvailable: Model.appLinkEnabled(openInAppSetting, appProbe)
   readonly property var agentPrompts: Model.normalizeAgentPrompts(setting("agentPrompts", null))
+  // Watchlist-from-prompt: its own command when set (screenerCommand), else
+  // agentCommand; the stock default gains the Write tool (see Model.js).
+  readonly property var screenerCommand: Model.screenerAgentCommand(setting("agentCommand", null), setting("screenerCommand", null))
+  readonly property int screenerMaxSetting: Model.screenerMaxItems(setting("screenerMaxItems", Model.SCREENER_DEFAULT_MAX_ITEMS))
 
   // ---- Quote state. `quotes` keeps the last good result across failures so
   //      stale-but-useful numbers stay visible; `fetchError` explains why.
@@ -86,6 +90,13 @@ Panel {
   property string fileDialogMessage: ""
   property string selectedImportPath: ""
   property string selectedExportPath: ""
+  // Watchlist-from-prompt drafts. The page's text fields are destroyed with
+  // the page, so what was typed is kept here.
+  property string screenerDraft: ""
+  property string screenerMaxDraft: ""
+  property string screenerListDraft: ""
+  property bool screenerWantReport: false
+  property string screenerMessage: ""
 
   // ---- Chart-series cache for non-1d ranges, "SYM|range" -> { series, at }
   //      (the 1d series rides along with every quote fetch).
@@ -645,6 +656,60 @@ Panel {
     agent.run(quote, name, template)
   }
 
+  // ---- Watchlist from prompt (ScreenerJob). The page only edits drafts and
+  //      calls these; the job keeps running while the panel is closed.
+  function showScreener() {
+    if (!screener.busy && screener.phase === "idle")
+      screenerMaxDraft = String(screenerMaxSetting)
+    screenerMessage = ""
+    view = "screener"
+    releaseInput()
+  }
+
+  function startScreener() {
+    var max = Model.screenerMaxItems(screenerMaxDraft)
+    screenerMaxDraft = String(max)
+    if (max !== screenerMaxSetting) updateSettings({ screenerMaxItems: max })
+    screenerListDraft = ""
+    screenerMessage = screener.start(screenerDraft, max, screenerWantReport)
+  }
+
+  function addScreenerWatchlist() {
+    if (screener.phase !== "preview") return
+    if (watchlists.length >= Model.MAX_WATCHLISTS) {
+      screenerMessage = "Already " + Model.MAX_WATCHLISTS + " lists: delete one first"
+      return
+    }
+    var symbols = Model.screenerCheckedSymbols(screener.rows)
+    if (!symbols.length) {
+      screenerMessage = "Check at least one symbol"
+      return
+    }
+    var names = watchlists.map(function(w) { return w.name })
+    var name = Model.screenerListName(screenerListDraft !== "" ? screenerListDraft : screener.resultName, screener.prompt, names)
+    // Adds one list; existing lists are kept as they are (never a replace).
+    var lists = Model.cloneWatchlists(watchlists)
+    lists.push({ name: name, symbols: symbols })
+    persistWatchlists(lists, lists.length - 1)
+    screenerMessage = ""
+    screener.markAdded(name)
+  }
+
+  function discardScreener() {
+    screenerMessage = ""
+    screenerListDraft = ""
+    screener.reset()
+  }
+
+  // Only a report file this job saved under reports/ is opened.
+  function openScreenerReport() {
+    var path = screener.reportPath
+    var dir = screener.reportsDir + "/"
+    if (path.indexOf(dir) !== 0 || path.indexOf("/..") !== -1 || !/\.md$/.test(path)) return
+    if (root.bar && typeof root.bar.run === "function")
+      root.bar.run("xdg-open " + Model.shellQuote(path))
+  }
+
   function openAgentFile(symbol) {
     if (root.bar && typeof root.bar.run === "function")
       root.bar.run("xdg-open " + Model.shellQuote(agent.cacheDir + "/" + Model.agentFileName(symbol)))
@@ -1027,10 +1092,22 @@ Panel {
   AgentRunner {
     id: agent
     command: root.agentCommand
+    blocked: screenerJob.agentRunning
+  }
+
+  ScreenerJob {
+    id: screenerJob
+    command: root.screenerCommand
+    dataDir: root.watchlistsDir
+    userAgent: root.userAgent
+    busyElsewhere: agent.running
+    onPhaseChanged: if (phase === "preview" && root.screenerListDraft === "")
+      root.screenerListDraft = Model.screenerListName(resultName, prompt, root.watchlists.map(function(w) { return w.name }))
   }
 
   readonly property alias gistSync: gist
   readonly property alias agentRunner: agent
+  readonly property alias screener: screenerJob
 
   KeyboardPanel {
     id: panel
@@ -1047,7 +1124,7 @@ Panel {
       anchors.fill: parent
       blocked: root.editing
       // Esc steps back from a symbol to the table before it closes the panel.
-      onCloseRequested: (root.view === "detail" || root.view === "settings") ? root.showList() : root.close()
+      onCloseRequested: (root.view === "detail" || root.view === "settings" || root.view === "screener") ? root.showList() : root.close()
       onActivateRequested: root.activateCursor()
       onMoveRequested: function(dx, dy) {
         if (dy !== 0) root.moveCursor(dy)
@@ -1125,6 +1202,23 @@ Panel {
           visible: active
           sourceComponent: settingsPage
           onActiveChanged: if (!active) root.editing = false
+        }
+
+        Loader {
+          id: screenerLoader
+          width: parent.width
+          active: Model.screenerPageLive(root.opened, root.view)
+          visible: active
+          sourceComponent: screenerPage
+          onActiveChanged: if (!active) root.editing = false
+        }
+      }
+
+      Component {
+        id: screenerPage
+        ScreenerView {
+          width: screenerLoader.width
+          stocks: root
         }
       }
 
