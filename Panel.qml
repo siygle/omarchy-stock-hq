@@ -358,12 +358,15 @@ Panel {
     root.controller.hide()
   }
 
-  onOpenedChanged: if (root.opened) {
-    if (root.openInAppSetting) appProbeProc.running = true
-  } else {
-    view = "list"
-    cursorIndex = -1
-    editing = false
+  onOpenedChanged: {
+    if (root.opened) {
+      if (root.openInAppSetting) appProbeProc.running = true
+    } else {
+      view = "list"
+      cursorIndex = -1
+      editing = false
+    }
+    maybeProbeAgents()
   }
 
   // ---- Level navigation.
@@ -1174,7 +1177,6 @@ Panel {
   }
 
 
-  onOpenedChanged: maybeProbeAgents()
   onViewChanged: maybeProbeAgents()
 
   Process {
