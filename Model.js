@@ -1805,14 +1805,142 @@ function screenerMaxItems(value) {
   return Math.min(n, SCREENER_HARD_LIMIT)
 }
 
+// Whether a command setting was actually provided (empty string / empty list
+// is unset and falls through to the stock default).
+function commandSettingIsSet(value) {
+  if (arrayLike(value)) {
+    var list = arrayLike(value)
+    for (var i = 0; i < list.length; i++) {
+      var s = String(list[i] === null || list[i] === undefined ? "" : list[i])
+      if (s !== "") return true
+    }
+    return false
+  }
+  return typeof value === "string" && trimString(value) !== ""
+}
+
+function sameCommand(a, b) {
+  return (a || []).join("\u0000") === (b || []).join("\u0000")
+}
+
 // Command for screener runs: the explicit `screenerCommand` setting, else the
 // shared agentCommand, except that the stock default gains the Write tool.
 function screenerAgentCommand(agentCommandSetting, screenerCommandSetting) {
-  var own = arrayLike(screenerCommandSetting) || (typeof screenerCommandSetting === "string" && trimString(screenerCommandSetting) !== "" ? screenerCommandSetting : null)
-  if (own) return normalizeAgentCommand(own)
+  if (commandSettingIsSet(screenerCommandSetting)) return normalizeAgentCommand(screenerCommandSetting)
   var shared = normalizeAgentCommand(agentCommandSetting)
-  if (shared.join("\u0000") === DEFAULT_AGENT_COMMAND.join("\u0000")) return SCREENER_DEFAULT_COMMAND.slice()
+  if (sameCommand(shared, DEFAULT_AGENT_COMMAND)) return SCREENER_DEFAULT_COMMAND.slice()
   return shared
+}
+
+// ---- Provider picker (claude | codex | custom).
+
+var AGENT_PROVIDER_IDS = ["claude", "codex"]
+
+var CODEX_TAKE_COMMAND = ["codex", "exec", "--search", "-"]
+var CODEX_SCREENER_COMMAND = ["codex", "exec", "--sandbox", "workspace-write", "--search", "-"]
+
+function normalizeAgentProvider(value) {
+  var s = trimString(value).toLowerCase()
+  if (s === "claude" || s === "codex" || s === "custom") return s
+  return ""
+}
+
+function agentProviderLabel(id) {
+  if (id === "codex") return "Codex"
+  if (id === "custom") return "Custom"
+  if (id === "claude") return "Claude"
+  return trimString(id)
+}
+
+function providerTakeArgv(id) {
+  if (id === "claude") return DEFAULT_AGENT_COMMAND.slice()
+  if (id === "codex") return CODEX_TAKE_COMMAND.slice()
+  return null
+}
+
+function providerScreenerArgv(id) {
+  if (id === "claude") return SCREENER_DEFAULT_COMMAND.slice()
+  if (id === "codex") return CODEX_SCREENER_COMMAND.slice()
+  return null
+}
+
+// A non-default agentCommand, or any screenerCommand, means the user already
+// chose a custom tool before the provider setting existed.
+function hasCustomAgentCommand(agentCommandSetting, screenerCommandSetting) {
+  if (commandSettingIsSet(screenerCommandSetting)) return true
+  if (!commandSettingIsSet(agentCommandSetting)) return false
+  return !sameCommand(normalizeAgentCommand(agentCommandSetting), DEFAULT_AGENT_COMMAND)
+}
+
+// What the picker considers selected: an explicit setting, else custom when
+// old command settings were already customized, else Claude (the stock default).
+function resolvedAgentProvider(agentProviderSetting, agentCommandSetting, screenerCommandSetting) {
+  var p = normalizeAgentProvider(agentProviderSetting)
+  if (p !== "") return p
+  if (hasCustomAgentCommand(agentCommandSetting, screenerCommandSetting)) return "custom"
+  return "claude"
+}
+
+function providerTakeCommand(provider, agentCommandSetting) {
+  var mapped = providerTakeArgv(provider)
+  return mapped || normalizeAgentCommand(agentCommandSetting)
+}
+
+function providerScreenerCommand(provider, agentCommandSetting, screenerCommandSetting) {
+  var mapped = providerScreenerArgv(provider)
+  return mapped || screenerAgentCommand(agentCommandSetting, screenerCommandSetting)
+}
+
+// probeState: "pending" | "ready" | "missing" (or anything else = not ready).
+// When the saved provider is uninstalled, keep that setting (the caller does
+// not rewrite it) but run Claude if it is installed, else Custom.
+function effectiveAgentProvider(resolved, installed, probeState) {
+  var id = resolved === "codex" || resolved === "custom" ? resolved : "claude"
+  if (id === "custom") return { id: "custom", unavailable: false, requested: "" }
+  if (probeState !== "ready") return { id: id, unavailable: false, requested: "" }
+  var map = installed && typeof installed === "object" ? installed : {}
+  if (map[id] === true) return { id: id, unavailable: false, requested: "" }
+  if (map.claude === true) return { id: "claude", unavailable: true, requested: id }
+  return { id: "custom", unavailable: true, requested: id }
+}
+
+function agentProviderNote(effect) {
+  if (!effect || !effect.unavailable) return ""
+  var wanted = agentProviderLabel(effect.requested)
+  if (wanted === "") return ""
+  return wanted + " is not installed. Running " + agentProviderLabel(effect.id) + ". Choose another agent in Settings."
+}
+
+function normalizeDefaultAgentId(text) {
+  var s = trimString(text).split(/[\s/]/)[0]
+  if (s.length === 0 || s.length > 40) return ""
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(s)) return ""
+  return s.toLowerCase()
+}
+
+function systemDefaultAgentCaption(id) {
+  var name = normalizeDefaultAgentId(id)
+  if (name === "") return ""
+  if (name === "claude" || name === "codex") return "系統預設：" + agentProviderLabel(name)
+  return "系統預設：" + name + "（本外掛尚未支援）"
+}
+
+// Chips for Claude/Codex only. Custom is always added by the view.
+// missing: none (detector unavailable). pending: both, not marked unavailable.
+// ready: installed ones, plus the saved provider if it is now missing.
+function agentProviderChips(resolved, installed, probeState) {
+  var out = []
+  if (probeState === "missing") return out
+  var map = installed && typeof installed === "object" ? installed : {}
+  var ready = probeState === "ready"
+  for (var i = 0; i < AGENT_PROVIDER_IDS.length; i++) {
+    var id = AGENT_PROVIDER_IDS[i]
+    var isOn = map[id] === true
+    var saved = resolved === id
+    if (ready && !isOn && !saved) continue
+    out.push({ id: id, label: agentProviderLabel(id), installed: isOn, unavailable: ready && saved && !isOn })
+  }
+  return out
 }
 
 // Like agentArgv, but no user text ever reaches argv: a standalone {prompt}
@@ -2455,6 +2583,24 @@ if (typeof module !== "undefined") {
     MAX_SCREENER_LOG_LINES: MAX_SCREENER_LOG_LINES,
     SCREENER_DEFAULT_COMMAND: SCREENER_DEFAULT_COMMAND,
     SCREENER_ARGV_PROMPT: SCREENER_ARGV_PROMPT,
+    commandSettingIsSet: commandSettingIsSet,
+    sameCommand: sameCommand,
+    AGENT_PROVIDER_IDS: AGENT_PROVIDER_IDS,
+    CODEX_TAKE_COMMAND: CODEX_TAKE_COMMAND,
+    CODEX_SCREENER_COMMAND: CODEX_SCREENER_COMMAND,
+    normalizeAgentProvider: normalizeAgentProvider,
+    agentProviderLabel: agentProviderLabel,
+    providerTakeArgv: providerTakeArgv,
+    providerScreenerArgv: providerScreenerArgv,
+    hasCustomAgentCommand: hasCustomAgentCommand,
+    resolvedAgentProvider: resolvedAgentProvider,
+    providerTakeCommand: providerTakeCommand,
+    providerScreenerCommand: providerScreenerCommand,
+    effectiveAgentProvider: effectiveAgentProvider,
+    agentProviderNote: agentProviderNote,
+    normalizeDefaultAgentId: normalizeDefaultAgentId,
+    systemDefaultAgentCaption: systemDefaultAgentCaption,
+    agentProviderChips: agentProviderChips,
     screenerMaxItems: screenerMaxItems,
     SCREENER_DEFAULT_MAX_ITEMS: SCREENER_DEFAULT_MAX_ITEMS,
     SCREENER_ALLOW_ETF: SCREENER_ALLOW_ETF,

@@ -59,6 +59,8 @@ TestCase {
     property bool screenerWantReport: false
     property string screenerMessage: ""
     property var screenerCommand: ["claude", "-p"]
+    property string screenerProviderName: "Claude"
+    property string agentProviderNote: ""
     property var agentRunner: QtObject { property bool running: false }
     property int started: 0
     property int released: 0
@@ -268,5 +270,33 @@ TestCase {
     previewState()
     tryVerify(function() { return fieldNames() === "screenerListName" })
     compare(field("screenerListName").text, "AI 散熱x")
+  }
+
+  function test_8_formCaptionUsesProviderName() {
+    job.phase = "idle"
+    stocks.view = "screener"
+    stocks.opened = true
+    stocks.screenerProviderName = "Claude"
+    stocks.agentProviderNote = ""
+    tryVerify(function() { return fieldNames() === "screenerMax,screenerPrompt" })
+    var list = texts()
+    var found = 0
+    for (var i = 0; i < list.length; i++) {
+      var s = String(list[i].text)
+      if (s.indexOf("Runs Claude in a private folder") !== -1) found++
+    }
+    compare(found, 1)
+    stocks.screenerProviderName = "Codex"
+    stocks.agentProviderNote = "Codex is not installed. Running Claude. Choose another agent in Settings."
+    list = texts()
+    found = 0
+    var noted = 0
+    for (var i = 0; i < list.length; i++) {
+      var s = String(list[i].text)
+      if (s.indexOf("Runs Codex in a private folder") !== -1) found++
+      if (s.indexOf("Codex is not installed") !== -1) noted++
+    }
+    compare(found, 1)
+    compare(noted, 1)
   }
 }

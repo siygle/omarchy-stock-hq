@@ -77,7 +77,7 @@ omarchy bar move io.github.siygle.stock-hq --section right
 | 總表 | 滑過一列，`✎` / `×` | 改寫或移除代號 |
 | 總表 | `USD ⇄`（或 `Native ⇄`） | 左鍵下一個幣別，右鍵上一個。`Native` 表示各用原幣別 |
 | 總表 | `⟳` | 立即更新報價 |
-| 總表 | `⚙` | 打開設定頁：跟隨 Omarchy 主題、字型、字級、更新間隔，以及清單檔的 `Export` / `Import` / `Open JSON ↗`。`Esc` 或 `‹ List` 回到總表 |
+| 總表 | `⚙` | 打開設定頁：跟隨 Omarchy 主題、字型、字級、AI 工具（`Claude` / `Codex` / `Custom`）、更新間隔，以及清單檔的 `Export` / `Import` / `Open JSON ↗`。`Esc` 或 `‹ List` 回到總表 |
 | 總表 | `Create sync gist` / `Sync` / `Open gist ↗` | 見 [Gist 同步](#gist-同步) |
 | 快覽 | `1D` `5D` `1M` `6M` `1Y` | 圖表區間（會記住）。技術面說明跟著這個區間 |
 | 快覽 | AI 預設 chips 或自訂提問 | 對這檔跑 AI 快評。一次只跑一檔，`Cancel` 可中止 |
@@ -155,11 +155,15 @@ gist 裡可以是和 `watchlists.json` 相同的多清單 JSON，也可以是 `{
 
 提問從 stdin 傳給工具，不放在命令列參數上（其他本機使用者看得到 `ps` 的參數）。舊設定裡單獨的 `"{prompt}"` 參數會被忽略；只有嵌在更大參數裡的 `{prompt}`（例如 `"--prompt={prompt}"`）才會代進參數。
 
+在設定頁的 `Agent` 列選擇要用的工具。選項來自本機已安裝的 Omarchy 代理人（`omarchy-default-agent --installed`），目前支援 `Claude` 與 `Codex`；模型仍由各 CLI 自己決定。這只記在本外掛的 `agentProvider`，不會改系統預設代理人。
+
 ```sh
-# 預設。任何「從 stdin 讀提問、把答案印到 stdout」的工具都可以
+# 設定頁的 Claude / Codex（通常不用手動設）
+omarchy bar set io.github.siygle.stock-hq agentProvider claude
+omarchy bar set io.github.siygle.stock-hq agentProvider codex
+# 自訂工具：先選 Custom，再設命令。提問走 stdin
+omarchy bar set io.github.siygle.stock-hq agentProvider custom
 omarchy bar set io.github.siygle.stock-hq agentCommand '["claude","-p","--allowedTools=WebSearch,WebFetch"]' --json
-# 改用 codex
-omarchy bar set io.github.siygle.stock-hq agentCommand '["codex","exec"]' --json
 # 自訂預設提問
 omarchy bar set io.github.siygle.stock-hq agentPrompts '[{"name":"繁中快評","prompt":"用繁體中文分析 {name} ({symbol})，最新報價：{quote}"}]' --json
 ```
@@ -183,11 +187,12 @@ omarchy bar set io.github.siygle.stock-hq agentPrompts '[{"name":"繁中快評",
 
 **AI 怎麼跑。** 外掛在 `~/.local/share/omarchy-stock-hq/screener/<工作ID>/`（`0700`）建一個新的工作資料夾，`cd` 進去執行 AI 工具，把說明與主題從 stdin 傳過去（也存成該資料夾的 `instructions.md`），**不放在命令列參數上**。AI 必須把結果寫成該資料夾裡的 `watchlist.json`（有勾報告時再加 `report.md`）；它印到 stdout 的內容只當進度日誌，以純文字顯示。
 
-**用哪個工具。** 預設沿用 `agentCommand`。若 `agentCommand` 是預設的 Claude 指令，這個功能會改用 `["claude","-p","--allowedTools=WebSearch,WebFetch,Write"]`，因為它需要在工作資料夾寫檔（Claude Code 只能寫它啟動的資料夾）。其他工具請確認它能上網查資料、也能在目前資料夾寫檔，必要時另設 `screenerCommand`：
+**用哪個工具。** 和 AI 快評共用設定頁的 `Agent` 選擇。`Claude` 會加上 `Write`（`["claude","-p","--allowedTools=WebSearch,WebFetch,Write"]`），因為它需要在工作資料夾寫檔（Claude Code 只能寫它啟動的資料夾）。`Codex` 使用 `["codex","exec","--sandbox","workspace-write","--search","-"]`（`-` 表示提問走 stdin；`--search` 是即時網頁搜尋；工作資料夾寫檔靠 `workspace-write`，不再使用已移除的 `--full-auto`）。其他工具請在設定頁選 `Custom`，確認它能上網查資料、也能在目前資料夾寫檔，必要時另設 `screenerCommand`：
 
 ```sh
-# codex：允許寫入工作資料夾
-omarchy bar set io.github.siygle.stock-hq screenerCommand '["codex","exec","--full-auto"]' --json
+# 自訂工具時，可單獨指定依 Prompt 產生清單用的命令
+omarchy bar set io.github.siygle.stock-hq agentProvider custom
+omarchy bar set io.github.siygle.stock-hq screenerCommand '["codex","exec","--sandbox","workspace-write","--search","-"]' --json
 # 預設檔數上限
 omarchy bar set io.github.siygle.stock-hq screenerMaxItems 30
 ```
@@ -231,9 +236,10 @@ omarchy bar set io.github.siygle.stock-hq compact true --json
 | `sortKey` / `sortDesc` | `""` / `true` | 表格排序。`""` 表示清單原順序 |
 | `gistId` | `""`（關） | gist id 或 URL |
 | `gistFile` | `stocks.json` | gist 裡的檔名 |
-| `agentCommand` | `["claude","-p","--allowedTools=WebSearch,WebFetch"]` | AI 工具的參數；提問走 stdin |
+| `agentProvider` | 未設（視為 `claude`；若已自訂 `agentCommand` / `screenerCommand` 則視為 `custom`） | 設定頁的工具選擇：`claude`、`codex` 或 `custom`。不改系統預設代理人 |
+| `agentCommand` | `["claude","-p","--allowedTools=WebSearch,WebFetch"]` | `custom` 時 AI 快評的參數；提問走 stdin。選 `claude` / `codex` 時由外掛對照表決定 |
 | `agentPrompts` | Quick take / Technical / News & catalysts | `[{"name": …, "prompt": …}]` |
-| `screenerCommand` | 未設（沿用 `agentCommand`；預設 Claude 指令會加上 `Write`） | 依 Prompt 產生清單用的 AI 工具參數；說明走 stdin |
+| `screenerCommand` | 未設（`custom` 時沿用 `agentCommand`；預設 Claude 指令會加上 `Write`） | `custom` 時依 Prompt 產生清單用的參數；說明走 stdin |
 | `screenerMaxItems` | `20` | 依 Prompt 產生清單的檔數上限（1–200），是上限不是目標 |
 | `openInApp` | `true` | 裝了 stock-hq-app 時要不要顯示連結 |
 
@@ -258,11 +264,11 @@ omarchy-shell io.github.siygle.stock-hq analyze AAPL
 
 **一定要裝 stock-hq-app 嗎？** 不用。外掛本身就是完整的看盤工具。
 
-**AI 快評沒反應？** 先在終端機確認 `claude`（或你設的工具）能直接執行，再用 `agentCommand` 換成你有的工具。
+**AI 快評沒反應？** 先在終端機確認設定頁選的工具（預設 `claude`）能直接執行。要換工具，用設定頁的 `Agent` 列，或把 `agentProvider` 設成 `custom` 再改 `agentCommand`。
 
 **我的資料誰讀得到？** 自選清單、快取、匯出檔、AI 答案與依 Prompt 產生的結果都是擁有者專用（檔案 `0600`、資料夾 `0700`）。
 
-**依 Prompt 產生清單失敗，說 the agent did not write watchlist.json？** 你的 AI 工具大概沒有寫檔權限。Claude 用預設指令即可；codex 請設 `screenerCommand` 為 `["codex","exec","--full-auto"]`。工作資料夾會保留，可打開看 AI 做了什麼。
+**依 Prompt 產生清單失敗，說 the agent did not write watchlist.json？** 你的 AI 工具大概沒有寫檔權限。設定頁選 `Claude` 或 `Codex` 即可；自訂工具請確認它能在目前資料夾寫檔。工作資料夾會保留，可打開看 AI 做了什麼。
 
 **顏色怎麼來？** 跟隨目前主題的 `colors.toml`。可用 `upColor` / `downColor` 自訂。
 

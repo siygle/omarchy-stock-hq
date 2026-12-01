@@ -60,14 +60,33 @@ Panel {
   readonly property bool sortDesc: setting("sortDesc", true) !== false && String(setting("sortDesc", true)) !== "false"
   readonly property string gistId: Model.normalizeGistId(setting("gistId", ""))
   readonly property string gistFile: Model.normalizeGistFile(setting("gistFile", ""))
-  readonly property var agentCommand: Model.normalizeAgentCommand(setting("agentCommand", null))
+  // Provider picker (claude | codex | custom). Mapped ids use the table in
+  // Model.js; custom keeps agentCommand / screenerCommand. Detection is
+  // cached here and refreshed when Settings or Screener opens.
+  readonly property string resolvedAgentProvider: Model.resolvedAgentProvider(
+    setting("agentProvider", null), setting("agentCommand", null), setting("screenerCommand", null))
+  property var installedProviders: ({})
+  property string agentProbeState: "idle"
+  property string systemDefaultAgent: ""
+  property int agentProbeIndex: 0
+  property bool agentProbeRestart: false
+  readonly property var agentProviderEffect: Model.effectiveAgentProvider(
+    resolvedAgentProvider, installedProviders, agentProbeState)
+  readonly property string effectiveAgentProvider: agentProviderEffect.id
+  readonly property var agentCommand: Model.providerTakeCommand(effectiveAgentProvider, setting("agentCommand", null))
   readonly property bool openInAppSetting: setting("openInApp", true) !== false && String(setting("openInApp", true)) !== "false"
   property var appProbe: ({ path: "", handler: "", available: false })
   readonly property bool appAvailable: Model.appLinkEnabled(openInAppSetting, appProbe)
   readonly property var agentPrompts: Model.normalizeAgentPrompts(setting("agentPrompts", null))
-  // Watchlist-from-prompt: its own command when set (screenerCommand), else
-  // agentCommand; the stock default gains the Write tool (see Model.js).
-  readonly property var screenerCommand: Model.screenerAgentCommand(setting("agentCommand", null), setting("screenerCommand", null))
+  readonly property var screenerCommand: Model.providerScreenerCommand(
+    effectiveAgentProvider, setting("agentCommand", null), setting("screenerCommand", null))
+  readonly property string screenerProviderName: Model.agentProviderLabel(effectiveAgentProvider)
+  readonly property string agentProviderNote: Model.agentProviderNote(agentProviderEffect)
+  readonly property string systemDefaultAgentCaption: agentProbeState === "missing"
+    ? "無法偵測 Omarchy 代理人"
+    : Model.systemDefaultAgentCaption(systemDefaultAgent)
+  readonly property var agentProviderChips: Model.agentProviderChips(
+    resolvedAgentProvider, installedProviders, agentProbeState)
   readonly property int screenerMaxSetting: Model.screenerMaxItems(setting("screenerMaxItems", Model.SCREENER_DEFAULT_MAX_ITEMS))
 
   // ---- Quote state. `quotes` keeps the last good result across failures so
@@ -666,6 +685,76 @@ Panel {
     releaseInput()
   }
 
+  function selectAgentProvider(id) {
+    var clean = Model.normalizeAgentProvider(id)
+    if (clean === "") return
+    updateSettings({ agentProvider: clean })
+  }
+
+  // Only v1 ids, and only --installed (never --select or a bare id, which
+  // would change or launch the system default).
+  function maybeProbeAgents() {
+    if (!opened || (view !== "settings" && view !== "screener")) return
+    startAgentProbe()
+  }
+
+  function startAgentProbe() {
+    if (installedProbe.running || defaultAgentProbe.running) {
+      agentProbeRestart = true
+      return
+    }
+    agentProbeRestart = false
+    agentProbeState = "pending"
+    installedProviders = ({})
+    systemDefaultAgent = ""
+    agentProbeIndex = 0
+    runNextAgentProbe()
+  }
+
+  function finishAgentProbe(state) {
+    agentProbeState = state
+    if (agentProbeRestart) startAgentProbe()
+  }
+
+  function runNextAgentProbe() {
+    var ids = Model.AGENT_PROVIDER_IDS
+    if (agentProbeIndex >= ids.length) {
+      defaultAgentProbe.command = ["omarchy-default-agent"]
+      defaultAgentProbe.running = true
+      return
+    }
+    installedProbe.command = ["omarchy-default-agent", "--installed", ids[agentProbeIndex]]
+    installedProbe.running = true
+  }
+
+  function handleInstalledProbe(exitCode) {
+    if (exitCode === 127) {
+      installedProviders = ({})
+      systemDefaultAgent = ""
+      finishAgentProbe("missing")
+      return
+    }
+    var ids = Model.AGENT_PROVIDER_IDS
+    var id = ids[agentProbeIndex]
+    var next = {}
+    for (var i = 0; i < ids.length; i++)
+      next[ids[i]] = installedProviders[ids[i]] === true
+    next[id] = exitCode === 0
+    installedProviders = next
+    agentProbeIndex = agentProbeIndex + 1
+    runNextAgentProbe()
+  }
+
+  function handleDefaultAgentProbe(exitCode, text) {
+    if (exitCode === 127) {
+      systemDefaultAgent = ""
+      finishAgentProbe("missing")
+      return
+    }
+    systemDefaultAgent = Model.normalizeDefaultAgentId(text)
+    finishAgentProbe("ready")
+  }
+
   function startScreener() {
     var max = Model.screenerMaxItems(screenerMaxDraft)
     screenerMaxDraft = String(max)
@@ -1078,6 +1167,28 @@ Panel {
     onTriggered: root.refresh()
   }
 
+
+  onOpenedChanged: maybeProbeAgents()
+  onViewChanged: maybeProbeAgents()
+
+  Process {
+    id: installedProbe
+    onExited: function(exitCode) { Qt.callLater(function() { root.handleInstalledProbe(exitCode) }) }
+  }
+
+  Process {
+    id: defaultAgentProbe
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root._defaultAgentProbeText = text
+    }
+    onExited: function(exitCode) {
+      var text = root._defaultAgentProbeText
+      root._defaultAgentProbeText = ""
+      Qt.callLater(function() { root.handleDefaultAgentProbe(exitCode, text) })
+    }
+  }
+  property string _defaultAgentProbeText: ""
 
   GistSync {
     id: gist

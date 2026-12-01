@@ -158,6 +158,59 @@ Column {
     }
   }
 
+  Flow {
+    x: Style.space(8)
+    width: parent.width - Style.space(16)
+    spacing: Style.space(4)
+
+    Text {
+      text: "Agent"
+      textFormat: Text.PlainText
+      color: page.stocks.mutedForeground
+      font.family: page.stocks.fontFamily
+      font.pixelSize: page.stocks.fonts.caption
+    }
+
+    Repeater {
+      model: page.stocks.agentProviderChips
+
+      Chip {
+        required property var modelData
+        stocks: page.stocks
+        text: modelData.label
+        fontSize: page.stocks.fonts.caption
+        selected: page.stocks.resolvedAgentProvider === modelData.id
+        active: !modelData.unavailable
+        onClicked: page.stocks.selectAgentProvider(modelData.id)
+      }
+    }
+
+    Chip {
+      stocks: page.stocks
+      text: "Custom"
+      fontSize: page.stocks.fonts.caption
+      selected: page.stocks.resolvedAgentProvider === "custom"
+      onClicked: page.stocks.selectAgentProvider("custom")
+    }
+  }
+
+  Text {
+    visible: page.stocks.systemDefaultAgentCaption !== "" || page.stocks.agentProviderNote !== ""
+    x: Style.space(8)
+    width: parent.width - Style.space(16)
+    wrapMode: Text.Wrap
+    textFormat: Text.PlainText
+    text: {
+      var lines = []
+      if (page.stocks.systemDefaultAgentCaption !== "") lines.push(page.stocks.systemDefaultAgentCaption)
+      if (page.stocks.agentProviderNote !== "") lines.push(page.stocks.agentProviderNote)
+      return lines.join("\n")
+    }
+    color: page.stocks.mutedForeground
+    font.family: page.stocks.fontFamily
+    font.pixelSize: page.stocks.fonts.caption
+  }
+
   Row {
     x: Style.space(8)
     width: parent.width - Style.space(16)

@@ -136,8 +136,10 @@ Column {
     x: Style.space(8)
     width: parent.width - Style.space(16)
     wrapMode: Text.Wrap
-    text: "Runs " + page.stocks.screenerCommand[0] + " in a private folder. It needs web search and permission to write files there. "
+    text: "Runs " + (page.stocks.screenerProviderName || page.stocks.screenerCommand[0] || "Claude")
+      + " in a private folder. It needs web search and permission to write files there. "
       + "Symbols Yahoo cannot find stay checked but are marked Not found; indices and crypto are left out."
+      + (page.stocks.agentProviderNote ? " " + page.stocks.agentProviderNote : "")
   }
 
   // ---- Progress.
