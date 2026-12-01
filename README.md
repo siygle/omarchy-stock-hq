@@ -1,6 +1,8 @@
 # Omarchy Stock HQ
 
-> Forked from [5d0tal1gat0r/omarchy-stocks](https://github.com/5d0tal1gat0r/omarchy-stocks). Credit for the original ticker tape goes to the upstream author — see [Credits](#credits).
+**English** · [繁體中文](docs/README.zh-TW.md) · [Development Guide](docs/development.md)
+
+> Forked from [5d0tal1gat0r/omarchy-stocks](https://github.com/5d0tal1gat0r/omarchy-stocks). Credit for the original ticker tape goes to the upstream author — see [Credits](#credits--license).
 
 **A stock ticker tape, dense quotes table, and symbol research panel for the Omarchy bar** — standalone, zero API keys required.
 
@@ -186,6 +188,8 @@ omarchy-shell io.github.siygle.stock-hq analyze AAPL
 - Watchlists, caches, exports, AI outputs, and prompt-screener reports are owner-only (`0600` files, `0700` directories).
 - Sensitive inputs (symbols, watchlist JSON, Gist payloads, AI prompts) are sent over `stdin`, never exposed in process `argv`.
 - Network responses and untrusted JSON are strictly size-capped, timeout-bounded, and rendered with `Text.PlainText`.
+
+For local testing, linting, and architecture details, see [docs/development.md](docs/development.md).
 
 ---
 
