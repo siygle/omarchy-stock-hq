@@ -27,17 +27,39 @@ Column {
   readonly property bool runningHere: runner.running && quote !== null && runner.runningSymbol === quote.symbol
   readonly property bool busyElsewhere: runner.running && !runningHere
 
+  // UI text through the panel's reactive catalog lookup (stocks.tr reads the
+  // language epoch, so bindings re-run on a language switch). A bare stocks
+  // object, as in the offscreen tests, falls back to the English text.
+  function t(key, fallback, args) {
+    return detail.stocks && typeof detail.stocks.tr === "function" ? detail.stocks.tr(key, fallback, args) : Model.formatArgs(fallback, args || [])
+  }
+  function tn(key, count, one, other, args) {
+    return detail.t(Model.pluralKey(key, count), Number(count) === 1 ? one : other, args)
+  }
+  function tm(message) {
+    return Model.formatMessage(message, function(k, f) { return detail.t(k, f) })
+  }
+  function tx(text) {
+    return Model.localizeText(text, function(k, f) { return detail.t(k, f) })
+  }
+  function dateText(date, kind) {
+    if (!date) return ""
+    if (detail.stocks && typeof detail.stocks.formatDate === "function") return detail.stocks.formatDate(date, kind)
+    return Qt.formatDateTime(date, Model.dateFormat(kind, "en"))
+  }
+
   function statusText() {
-    if (busyElsewhere) return "Agent busy with " + runner.runningSymbol
-    if (runner.blocked) return "Agent busy generating a watchlist from a prompt"
+    if (busyElsewhere) return t("detail.busyWith", "Agent busy with %1", [runner.runningSymbol])
+    if (runner.blocked) return t("detail.busyScreener", "Agent busy generating a watchlist from a prompt")
     var r = result
-    if (!r) return "Pick a prompt to analyse " + (quote ? quote.symbol : "") + " with the local agent"
-    var name = r.prompt || "Analysis"
-    var when = r.at ? Qt.formatDateTime(new Date(r.at), "d MMM HH:mm") : ""
-    if (r.status === "running") return "Running " + name + "… " + runner.elapsedFor(quote.symbol)
-    if (r.status === "error") return name + " failed (exit " + r.exitCode + ")"
-    if (r.status === "cancelled") return name + " cancelled"
-    if (r.status === "saved") return name + " · saved " + when
+    if (!r) return t("detail.pickPrompt", "Pick a prompt to analyse %1 with the local agent", [quote ? quote.symbol : ""])
+    // The stored prompt name stays as saved; built-in names show translated.
+    var name = Model.agentPresetLabel(r.prompt || "Analysis", function(k, f) { return detail.t(k, f) })
+    var when = r.at ? dateText(new Date(r.at), "dayMonthTime") : ""
+    if (r.status === "running") return t("detail.running", "Running %1… %2", [name, runner.elapsedFor(quote.symbol)])
+    if (r.status === "error") return t("detail.failed", "%1 failed (exit %2)", [name, r.exitCode])
+    if (r.status === "cancelled") return t("detail.cancelled", "%1 cancelled", [name])
+    if (r.status === "saved") return t("detail.saved", "%1 · saved %2", [name, when])
     return name + " · " + when
   }
 
@@ -51,7 +73,7 @@ Column {
       anchors.left: parent.left
       anchors.leftMargin: Style.space(4)
       stocks: detail.stocks
-      text: "‹ All"
+      text: detail.t("detail.back", "‹ All")
       onClicked: detail.stocks.showList()
     }
 
@@ -76,7 +98,7 @@ Column {
       anchors.right: parent.right
       anchors.rightMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      text: detail.stocks.lastUpdated ? "Updated " + Qt.formatTime(detail.stocks.lastUpdated, "HH:mm") : ""
+      text: detail.stocks.lastUpdated ? detail.t("list.updated", "Updated %1", [detail.dateText(detail.stocks.lastUpdated, "time")]) : ""
       color: detail.stocks.mutedForeground
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.caption
@@ -191,7 +213,7 @@ Column {
     Text {
       anchors.centerIn: parent
       visible: detail.series.length < 2
-      text: detail.stocks.chartLoading ? "Loading chart…" : "No chart data"
+      text: detail.stocks.chartLoading ? detail.t("detail.loadingChart", "Loading chart…") : detail.t("detail.noChart", "No chart data")
       color: detail.stocks.mutedForeground
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.bodySmall
@@ -230,7 +252,7 @@ Column {
 
     Text {
       leftPadding: Style.space(8)
-      text: "Technical analysis"
+      text: detail.t("detail.technical", "Technical analysis")
       color: detail.stocks.textColor
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.body
@@ -238,14 +260,14 @@ Column {
     }
 
     Repeater {
-      model: detail.analysis.lines
+      model: detail.analysis.messages || detail.analysis.lines
 
       Text {
-        required property string modelData
+        required property var modelData
         width: parent.width
         leftPadding: Style.space(8)
         rightPadding: Style.space(8)
-        text: "• " + modelData
+        text: "• " + detail.tm(modelData)
         wrapMode: Text.WordWrap
         color: detail.stocks.mutedForeground
         font.family: detail.stocks.fontFamily
@@ -256,7 +278,7 @@ Column {
     Text {
       visible: detail.sma20Series.length >= 2
       leftPadding: Style.space(8)
-      text: "Dotted line: SMA20 · green/red dashed: recent support/resistance"
+      text: detail.t("detail.legend", "Dotted line: SMA20 · green/red dashed: recent support/resistance")
       color: detail.stocks.mutedForeground
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.caption
@@ -279,16 +301,16 @@ Column {
       var w52 = Model.rangePosition(q.price, q.week52Low, q.week52High)
       var dayRange = Model.dayRangePct(q)
       return [
-        ["Prev close", Model.formatPrice(q.prevClose)],
-        ["Open", Model.formatPrice(q.open)],
-        ["Day range", q.dayLow !== null && q.dayHigh !== null ? Model.formatPrice(q.dayLow) + " – " + Model.formatPrice(q.dayHigh) : ""],
-        ["52w range", q.week52Low !== null && q.week52High !== null ? Model.formatPrice(q.week52Low) + " – " + Model.formatPrice(q.week52High) : ""],
-        ["Gap", Model.formatSignedPct(Model.gapPct(q))],
-        ["Day span", dayRange !== null ? dayRange.toFixed(2) + "%" : ""],
-        ["Off 52w high", Model.formatSignedPct(Model.offHighPct(q))],
-        ["52w position", w52 !== null ? Math.round(w52 * 100) + "%" : ""],
-        ["Volume", Model.formatVolume(q.volume)],
-        ["Last trade", q.marketTime !== null ? Qt.formatDateTime(new Date(q.marketTime * 1000), "ddd HH:mm") : ""]
+        [detail.t("detail.stat.prevClose", "Prev close"), Model.formatPrice(q.prevClose)],
+        [detail.t("detail.stat.open", "Open"), Model.formatPrice(q.open)],
+        [detail.t("detail.stat.dayRange", "Day range"), q.dayLow !== null && q.dayHigh !== null ? Model.formatPrice(q.dayLow) + " – " + Model.formatPrice(q.dayHigh) : ""],
+        [detail.t("detail.stat.week52Range", "52w range"), q.week52Low !== null && q.week52High !== null ? Model.formatPrice(q.week52Low) + " – " + Model.formatPrice(q.week52High) : ""],
+        [detail.t("detail.stat.gap", "Gap"), Model.formatSignedPct(Model.gapPct(q))],
+        [detail.t("detail.stat.daySpan", "Day span"), dayRange !== null ? dayRange.toFixed(2) + "%" : ""],
+        [detail.t("detail.stat.offHigh", "Off 52w high"), Model.formatSignedPct(Model.offHighPct(q))],
+        [detail.t("detail.stat.week52Pos", "52w position"), w52 !== null ? Math.round(w52 * 100) + "%" : ""],
+        [detail.t("detail.stat.volume", "Volume"), Model.formatVolume(q.volume)],
+        [detail.t("detail.stat.lastTrade", "Last trade"), q.marketTime !== null ? detail.dateText(new Date(q.marketTime * 1000), "weekdayTime") : ""]
       ]
     }
 
@@ -314,7 +336,7 @@ Column {
 
     Text {
       leftPadding: Style.space(8)
-      text: "Open on Yahoo Finance ↗"
+      text: detail.t("detail.openYahoo", "Open on Yahoo Finance ↗")
       color: linkMouse.containsMouse ? detail.stocks.textColor : detail.stocks.mutedForeground
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.caption
@@ -332,7 +354,7 @@ Column {
     Text {
       // Only shown when stock-hq-app is installed and openInApp is on; otherwise the plugin stays standalone.
       visible: detail.stocks.appAvailable
-      text: "在 App 開啟 ↗  (o)"
+      text: detail.t("detail.openApp", "Open in app ↗  (o)")
       color: appMouse.containsMouse ? detail.stocks.textColor : detail.stocks.mutedForeground
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.caption
@@ -359,7 +381,7 @@ Column {
 
     Text {
       rightPadding: Style.space(6)
-      text: "Agent"
+      text: detail.t("detail.agent", "Agent")
       color: detail.stocks.textColor
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.body
@@ -372,7 +394,7 @@ Column {
       Chip {
         required property var modelData
         stocks: detail.stocks
-        text: modelData.name
+        text: Model.agentPresetLabel(modelData.name, function(k, f) { return detail.t(k, f) })
         active: !detail.runner.running && !detail.runner.blocked
         selected: detail.result !== null && detail.result.prompt === modelData.name
         onClicked: detail.stocks.runAgent(modelData.name, modelData.prompt)
@@ -391,7 +413,7 @@ Column {
       anchors.right: parent.right
       anchors.rightMargin: Style.space(8)
       enabled: !detail.runner.running && !detail.runner.blocked
-      placeholderText: "Custom prompt — {symbol} {name} {price} {changePct} {quote} … ⏎ to run"
+      placeholderText: detail.t("detail.promptPlaceholder", "Custom prompt — {symbol} {name} {price} {changePct} {quote} … ⏎ to run")
       foreground: detail.stocks.textColor
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.bodySmall
@@ -434,13 +456,13 @@ Column {
       Chip {
         visible: detail.runningHere
         stocks: detail.stocks
-        text: "Cancel"
+        text: detail.t("common.cancel", "Cancel")
         onClicked: detail.runner.cancel()
       }
       Chip {
         visible: detail.result !== null && (detail.result.status === "done" || detail.result.status === "saved")
         stocks: detail.stocks
-        text: "Open file ↗"
+        text: detail.t("detail.openFile", "Open file ↗")
         onClicked: detail.stocks.openAgentFile(detail.quote.symbol)
       }
     }

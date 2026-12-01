@@ -60,7 +60,8 @@ TestCase {
     property string screenerMessage: ""
     property var screenerCommand: ["claude", "-p"]
     property string screenerProviderName: "Claude"
-    property string agentProviderNote: ""
+    // Panel exposes the note as a settings message (kind + args), not text.
+    property var agentProviderNoteMessage: null
     property var agentRunner: QtObject { property bool running: false }
     property int started: 0
     property int released: 0
@@ -277,7 +278,7 @@ TestCase {
     stocks.view = "screener"
     stocks.opened = true
     stocks.screenerProviderName = "Claude"
-    stocks.agentProviderNote = ""
+    stocks.agentProviderNoteMessage = null
     tryVerify(function() { return fieldNames() === "screenerMax,screenerPrompt" })
     var list = texts()
     var found = 0
@@ -287,7 +288,7 @@ TestCase {
     }
     compare(found, 1)
     stocks.screenerProviderName = "Codex"
-    stocks.agentProviderNote = "Codex is not installed. Running Claude. Choose another agent in Settings."
+    stocks.agentProviderNoteMessage = { kind: "agentUnavailable", args: ["Codex", "Claude"] }
     list = texts()
     found = 0
     var noted = 0

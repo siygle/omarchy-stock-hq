@@ -14,6 +14,27 @@ Column {
   // Height budget from the panel; only the rows scroll to stay inside it.
   property real maxHeight: 100000
 
+  // UI text through the panel's reactive catalog lookup (stocks.tr reads the
+  // language epoch, so bindings re-run on a language switch). A bare stocks
+  // object, as in the offscreen tests, falls back to the English text.
+  function t(key, fallback, args) {
+    return table.stocks && typeof table.stocks.tr === "function" ? table.stocks.tr(key, fallback, args) : Model.formatArgs(fallback, args || [])
+  }
+  function tn(key, count, one, other, args) {
+    return table.t(Model.pluralKey(key, count), Number(count) === 1 ? one : other, args)
+  }
+  function tm(message) {
+    return Model.formatMessage(message, function(k, f) { return table.t(k, f) })
+  }
+  function tx(text) {
+    return Model.localizeText(text, function(k, f) { return table.t(k, f) })
+  }
+  function dateText(date, kind) {
+    if (!date) return ""
+    if (table.stocks && typeof table.stocks.formatDate === "function") return table.stocks.formatDate(date, kind)
+    return Qt.formatDateTime(date, Model.dateFormat(kind, "en"))
+  }
+
   Component.onDestruction: if (stocks) stocks.editing = false
 
   spacing: Style.space(6)
@@ -27,19 +48,19 @@ Column {
   })
   // Column order, header label, sort key ("" = not sortable), alignment.
   readonly property var columns: [
-    { id: "symbol", label: "Symbol", sort: "symbol", right: false },
-    { id: "name", label: "Name", sort: "", right: false },
-    { id: "price", label: "Last", sort: "price", right: true },
-    { id: "change", label: "Chg", sort: "change", right: true },
-    { id: "changePct", label: "Chg%", sort: "changePct", right: true },
-    { id: "dayPos", center: true, label: "Day range", sort: "dayPos", right: false },
-    { id: "gap", label: "Gap", sort: "gap", right: true },
-    { id: "range", label: "Range", sort: "range", right: true },
+    { id: "symbol", label: "Symbol", labelKey: "table.col.symbol", sort: "symbol", right: false },
+    { id: "name", label: "Name", labelKey: "table.col.name", sort: "", right: false },
+    { id: "price", label: "Last", labelKey: "table.col.price", sort: "price", right: true },
+    { id: "change", label: "Chg", labelKey: "table.col.change", sort: "change", right: true },
+    { id: "changePct", label: "Chg%", labelKey: "table.col.changePct", sort: "changePct", right: true },
+    { id: "dayPos", center: true, label: "Day range", labelKey: "table.col.dayPos", sort: "dayPos", right: false },
+    { id: "gap", label: "Gap", labelKey: "table.col.gap", sort: "gap", right: true },
+    { id: "range", label: "Range", labelKey: "table.col.range", sort: "range", right: true },
     { id: "week52Pos", center: true, label: "52w", sort: "week52Pos", right: false },
-    { id: "offHigh", label: "Off high", sort: "offHigh", right: true },
-    { id: "volume", label: "Vol", sort: "volume", right: true },
+    { id: "offHigh", label: "Off high", labelKey: "table.col.offHigh", sort: "offHigh", right: true },
+    { id: "volume", label: "Vol", labelKey: "table.col.volume", sort: "volume", right: true },
     { id: "spark", center: true, label: "1D", sort: "", right: false },
-    { id: "time", label: "Time", sort: "", right: true },
+    { id: "time", label: "Time", labelKey: "table.col.time", sort: "", right: true },
     { id: "remove", label: "", sort: "", right: false }
   ]
 
@@ -97,7 +118,7 @@ Column {
     if (ts === null || ts === undefined) return ""
     var d = new Date(ts * 1000)
     var today = new Date()
-    return Qt.formatDateTime(d, d.toDateString() === today.toDateString() ? "HH:mm" : "ddd")
+    return table.dateText(d, d.toDateString() === today.toDateString() ? "time" : "weekday")
   }
 
   component Cell: Text {
@@ -149,7 +170,7 @@ Column {
           font.pixelSize: table.stocks.fonts.bodySmall
         }
         Text {
-          text: "avg " + Model.formatSignedPct(table.stocks.summary.avgPct)
+          text: table.t("list.avg", "avg %1", [Model.formatSignedPct(table.stocks.summary.avgPct)])
           color: table.signColor(table.stocks.summary.avgPct)
           font.family: table.stocks.fontFamily
           font.pixelSize: table.stocks.fonts.bodySmall
@@ -167,7 +188,7 @@ Column {
       Chip {
         id: currencyChip
         stocks: table.stocks
-        text: (table.stocks.displayCurrency !== "" ? table.stocks.displayCurrency : "Native") + " ⇄"
+        text: (table.stocks.displayCurrency !== "" ? table.stocks.displayCurrency : table.t("list.currencyNative", "Native")) + " ⇄"
         selected: table.stocks.displayCurrency !== ""
         onClicked: function(button) { table.stocks.selectCurrency(button === Qt.RightButton ? -1 : 1) }
       }
@@ -175,8 +196,8 @@ Column {
       Text {
         anchors.verticalCenter: parent.verticalCenter
         text: table.stocks.lastUpdated
-          ? "Updated " + Qt.formatTime(table.stocks.lastUpdated, "HH:mm")
-          : (table.stocks.loading ? "Loading…" : "")
+          ? table.t("list.updated", "Updated %1", [table.dateText(table.stocks.lastUpdated, "time")])
+          : (table.stocks.loading ? table.t("list.loading", "Loading…") : "")
         color: table.stocks.mutedForeground
         font.family: table.stocks.fontFamily
         font.pixelSize: table.stocks.fonts.caption
@@ -307,7 +328,7 @@ Column {
       Chip {
         anchors.verticalCenter: parent.verticalCenter
         stocks: table.stocks
-        text: "+ List"
+        text: table.t("list.addList", "+ List")
         onClicked: table.stocks.addWatchlist()
       }
 
@@ -316,10 +337,10 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         stocks: table.stocks
         readonly property var job: table.stocks.screener
-        text: job.busy ? "Prompt list… " + job.elapsed
-          : job.phase === "preview" ? "Prompt list ready"
-          : job.phase === "failed" ? "Prompt list failed"
-          : "+ From prompt"
+        text: job.busy ? table.t("list.promptRunning", "Prompt list… %1", [job.elapsed])
+          : job.phase === "preview" ? table.t("list.promptReady", "Prompt list ready")
+          : job.phase === "failed" ? table.t("list.promptFailed", "Prompt list failed")
+          : table.t("list.fromPrompt", "+ From prompt")
         selected: job.busy || job.phase === "preview"
         onClicked: table.stocks.showScreener()
       }
@@ -328,7 +349,7 @@ Column {
         id: listNameField
         width: Style.space(130)
         text: table.stocks.activeList.name
-        placeholderText: "List name ⏎"
+        placeholderText: table.t("list.namePlaceholder", "List name ⏎")
         foreground: table.stocks.textColor
         font.family: table.stocks.fontFamily
         font.pixelSize: table.stocks.fonts.caption
@@ -348,7 +369,7 @@ Column {
         anchors.verticalCenter: parent.verticalCenter
         visible: table.stocks.watchlists.length > 1
         stocks: table.stocks
-        text: "Delete list"
+        text: table.t("list.delete", "Delete list")
         onClicked: table.stocks.deleteActiveWatchlist()
       }
     }
@@ -390,9 +411,10 @@ Column {
           anchors.rightMargin: Style.space(2)
           verticalAlignment: Text.AlignVCenter
           horizontalAlignment: header.modelData.center ? Text.AlignHCenter : (header.modelData.right ? Text.AlignRight : Text.AlignLeft)
+          readonly property string columnLabel: header.modelData.labelKey ? table.t(header.modelData.labelKey, header.modelData.label) : header.modelData.label
           // Arrow on the inner side so right-aligned labels keep their edge.
-          text: header.arrow === "" ? header.modelData.label
-            : (header.modelData.right ? header.arrow + header.modelData.label : header.modelData.label + header.arrow)
+          text: header.arrow === "" ? columnLabel
+            : (header.modelData.right ? header.arrow + columnLabel : columnLabel + header.arrow)
           color: header.sorted || (header.sortable && headerMouse.containsMouse) ? table.stocks.textColor : table.stocks.mutedForeground
           font.family: table.stocks.fontFamily
           font.pixelSize: table.stocks.fonts.caption
@@ -478,7 +500,7 @@ Column {
             }
             Cell {
               column: "name"
-              text: row.valid ? row.q.name : (row.q.error || "No data")
+              text: row.valid ? row.q.name : table.tx(row.q.error || "No data")
               color: table.stocks.mutedForeground
               font.italic: !row.valid
             }
@@ -615,7 +637,7 @@ Column {
   Text {
     visible: table.stocks.loading
     leftPadding: Style.space(8)
-    text: "Fetching quotes…"
+    text: table.t("list.fetching", "Fetching quotes…")
     color: table.stocks.mutedForeground
     font.family: table.stocks.fontFamily
     font.pixelSize: table.stocks.fonts.bodySmall
@@ -633,8 +655,8 @@ Column {
       anchors.leftMargin: Style.space(8)
       width: Style.space(260)
       placeholderText: table.stocks.editingIndex >= 0
-        ? "Replace " + table.stocks.symbols[table.stocks.editingIndex] + " ⏎"
-        : "Add symbols, e.g. TW:2330 ⏎"
+        ? table.t("list.replacePlaceholder", "Replace %1 ⏎", [table.stocks.symbols[table.stocks.editingIndex]])
+        : table.t("list.addPlaceholder", "Add symbols, e.g. TW:2330 ⏎")
       foreground: table.stocks.textColor
       font.family: table.stocks.fontFamily
       font.pixelSize: table.stocks.fonts.bodySmall
@@ -657,7 +679,7 @@ Column {
       anchors.right: parent.right
       anchors.rightMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
-      text: "Click a row (or j/k + Enter) for chart & agent · hover a row: ✎ edit, × remove"
+      text: table.t("list.hint", "Click a row (or j/k + Enter) for chart & agent · hover a row: ✎ edit, × remove")
       elide: Text.ElideRight
       horizontalAlignment: Text.AlignRight
       color: table.stocks.mutedForeground
@@ -684,8 +706,8 @@ Column {
       anchors.rightMargin: Style.space(10)
       anchors.verticalCenter: parent.verticalCenter
       text: table.stocks.fetchError !== ""
-        ? "Could not update: " + table.stocks.fetchError
-        : (parent.sync.status === "error" ? "Gist sync failed: " + parent.sync.error : "Middle-click the tape to refresh · Right-click to pause")
+        ? table.t("list.couldNotUpdate", "Could not update: %1", [table.tx(table.stocks.fetchError)])
+        : (parent.sync.status === "error" ? table.t("list.gistFailed", "Gist sync failed: %1", [table.tx(parent.sync.error)]) : table.t("list.footerHint", "Middle-click the tape to refresh · Right-click to pause"))
       elide: Text.ElideRight
       color: table.stocks.fetchError !== "" || parent.sync.status === "error" ? table.stocks.urgentForeground : table.stocks.mutedForeground
       font.family: table.stocks.fontFamily
@@ -706,9 +728,9 @@ Column {
         visible: syncRow.sync.configured
         text: {
           var s = syncRow.sync
-          if (s.status === "pulling" || s.status === "pushing") return "Gist: syncing…"
-          if (s.lastSynced) return "Gist ✓ " + Qt.formatTime(s.lastSynced, "HH:mm")
-          return "Gist"
+          if (s.status === "pulling" || s.status === "pushing") return table.t("gist.syncing", "Gist: syncing…")
+          if (s.lastSynced) return table.t("gist.synced", "Gist ✓ %1", [table.dateText(s.lastSynced, "time")])
+          return table.t("gist.label", "Gist")
         }
         color: table.stocks.mutedForeground
         font.family: table.stocks.fontFamily
@@ -718,7 +740,7 @@ Column {
       Chip {
         visible: syncRow.sync.configured
         stocks: table.stocks
-        text: "Sync"
+        text: table.t("gist.sync", "Sync")
         active: !syncRow.sync.busy
         onClicked: table.stocks.syncNow()
       }
@@ -726,14 +748,14 @@ Column {
       Chip {
         visible: syncRow.sync.configured
         stocks: table.stocks
-        text: "Open gist ↗"
+        text: table.t("gist.open", "Open gist ↗")
         onClicked: table.stocks.openGist()
       }
 
       Chip {
         visible: !syncRow.sync.configured
         stocks: table.stocks
-        text: syncRow.sync.status === "creating" ? "Creating gist…" : "Create sync gist"
+        text: syncRow.sync.status === "creating" ? table.t("gist.creating", "Creating gist…") : table.t("gist.create", "Create sync gist")
         active: !syncRow.sync.busy
         onClicked: syncRow.sync.create(table.stocks.watchlists)
       }

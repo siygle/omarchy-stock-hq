@@ -212,7 +212,7 @@ omarchy bar set io.github.siygle.stock-hq screenerMaxItems 30
 
 ### 設定頁語言
 
-設定頁目前支援 English 與繁體中文（台灣）。預設是「依照系統語系」，跟隨 Omarchy 的 Setup > Region > Language（`~/.config/omarchy/language`）。也可以在設定頁選 `English` 或 `繁體中文`，只改這個外掛、不改系統語言。系統語系不是 `en` 或 `zh-TW` 時（包括 `zh-CN`）會退回英文，不會誤用繁中目錄。產品名稱（Claude、Codex、Omarchy、Stock HQ、JSON）不翻譯。清單、快覽、依 Prompt 產生清單等其他畫面目前仍是英文。
+設定頁目前支援 English 與繁體中文（台灣）。預設是「依照系統語系」，跟隨 Omarchy 的 Setup > Region > Language（`~/.config/omarchy/language`）。也可以在設定頁選 `English` 或 `繁體中文`，只改這個外掛、不改系統語言。系統語系不是 `en` 或 `zh-TW` 時（包括 `zh-CN`）會退回英文，不會誤用繁中目錄。產品名稱（Claude、Codex、Omarchy、Stock HQ、JSON）不翻譯。清單、報價表欄位、個股頁（統計、技術分析、AI 工具）、依 Prompt 產生清單、Gist 狀態與畫面上的錯誤訊息也都跟著這個語言；日期（星期、月份）依介面語言顯示。不翻譯的內容：股票代號、價格與漲跌箭頭、你自己取的清單名稱、Yahoo 回傳的公司與交易所名稱、送給 AI 工具的提示詞與篩選系統提示詞，以及 watchlists.json、Gist、cache.json 裡存的內容（預設清單名稱如 `Main`、`List 2`、`Prompt list 2026-12-01` 照舊以英文存檔）。成交量單位維持 K/M/B，`1D`、`5D`、`52w` 等縮寫保留。
 
 ```sh
 omarchy bar set io.github.siygle.stock-hq uiLanguage system
@@ -246,7 +246,7 @@ omarchy bar set io.github.siygle.stock-hq compact true --json
 | `sortKey` / `sortDesc` | `""` / `true` | 表格排序。`""` 表示清單原順序 |
 | `gistId` | `""`（關） | gist id 或 URL |
 | `gistFile` | `stocks.json` | gist 裡的檔名 |
-| `uiLanguage` | `system`（依照系統語系） | 設定頁語言：`system`、`en` 或 `zh-TW`。`system` 跟隨 Omarchy 語言；其他語系（包括 `zh-CN`）退回英文 |
+| `uiLanguage` | `system`（依照系統語系） | 介面語言：`system`、`en` 或 `zh-TW`。`system` 跟隨 Omarchy 語言；其他語系（包括 `zh-CN`）退回英文 |
 | `agentProvider` | 未設（視為 `claude`；若已自訂 `agentCommand` / `screenerCommand` 則視為 `custom`） | 設定頁的工具選擇：`claude`、`codex` 或 `custom`。不改系統預設代理人 |
 | `agentCommand` | `["claude","-p","--allowedTools=WebSearch,WebFetch"]` | `custom` 時 AI 快評的參數；提問走 stdin。選 `claude` / `codex` 時由外掛對照表決定 |
 | `agentPrompts` | Quick take / Technical / News & catalysts | `[{"name": …, "prompt": …}]` |

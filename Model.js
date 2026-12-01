@@ -793,10 +793,16 @@ function supportResistance(series, lookback) {
   return { support: support, resistance: resistance }
 }
 
+// Each note is a full-sentence message ({ key, fallback, args }) so a
+// translated catalog can reorder words; `lines` is the English text derived
+// from the same messages and is what rides into agent prompts ({quote}).
 function technicalSummary(quote, series, candles) {
   var s = series && series.length ? series : (quote && quote.series ? quote.series : [])
   var c = candles && candles.length ? candles : (quote && quote.candles ? quote.candles : [])
-  if (!s || s.length < 2) return { available: false, lines: ["Not enough chart data for technical analysis yet."], sma20: null, sma50: null, rsi14: null, support: null, resistance: null }
+  if (!s || s.length < 2) {
+    var none = [uiMessage("ta.notEnough")]
+    return { available: false, messages: none, lines: messageLines(none), sma20: null, sma50: null, rsi14: null, support: null, resistance: null }
+  }
 
   var values = closeValues(s)
   var last = values.length ? values[values.length - 1] : null
@@ -809,26 +815,25 @@ function technicalSummary(quote, series, candles) {
   var lastVol = c.length ? toNumber(c[c.length - 1].v) : null
   var movePct = first ? ((last - first) / first) * 100 : null
 
-  var lines = []
-  var name = quote && quote.symbol ? quote.symbol : "This symbol"
+  var messages = []
+  var name = quote && quote.symbol ? String(quote.symbol) : uiMessage("ta.thisSymbol")
   if (movePct !== null) {
-    var direction = movePct > 1 ? "uptrend" : (movePct < -1 ? "downtrend" : "sideways range")
-    var article = direction === "uptrend" ? "an" : "a"
-    lines.push(name + " is in " + article + " " + direction + " over the selected chart, moving " + (movePct >= 0 ? "+" : "") + movePct.toFixed(2) + "%.")
+    var trendKey = movePct > 1 ? "ta.trendUp" : (movePct < -1 ? "ta.trendDown" : "ta.trendSideways")
+    messages.push(uiMessage(trendKey, [name, (movePct >= 0 ? "+" : "") + movePct.toFixed(2) + "%"]))
   }
-  if (sma20 !== null) lines.push("Price is " + (last >= sma20 ? "above" : "below") + " SMA20 (" + formatPrice(sma20) + "), suggesting " + (last >= sma20 ? "positive" : "weak") + " short-term momentum.")
-  if (sma50 !== null) lines.push("SMA50 is " + formatPrice(sma50) + "; price is " + (last >= sma50 ? "above" : "below") + " it.")
+  if (sma20 !== null) messages.push(uiMessage(last >= sma20 ? "ta.sma20Above" : "ta.sma20Below", [formatPrice(sma20)]))
+  if (sma50 !== null) messages.push(uiMessage(last >= sma50 ? "ta.sma50Above" : "ta.sma50Below", [formatPrice(sma50)]))
   if (rsi14 !== null) {
-    var rsiState = rsi14 >= 70 ? "overbought" : (rsi14 <= 30 ? "oversold" : (rsi14 >= 55 ? "positive" : (rsi14 <= 45 ? "soft" : "neutral")))
-    lines.push("RSI14 is " + rsi14.toFixed(0) + " (" + rsiState + ").")
+    var rsiKey = rsi14 >= 70 ? "ta.rsiOverbought" : (rsi14 <= 30 ? "ta.rsiOversold" : (rsi14 >= 55 ? "ta.rsiPositive" : (rsi14 <= 45 ? "ta.rsiSoft" : "ta.rsiNeutral")))
+    messages.push(uiMessage(rsiKey, [rsi14.toFixed(0)]))
   }
-  if (sr.support !== null && sr.resistance !== null) lines.push("Recent support is near " + formatPrice(sr.support) + "; resistance is near " + formatPrice(sr.resistance) + ".")
+  if (sr.support !== null && sr.resistance !== null) messages.push(uiMessage("ta.supportResistance", [formatPrice(sr.support), formatPrice(sr.resistance)]))
   if (avgVol !== null && lastVol !== null) {
     var volPct = avgVol ? ((lastVol - avgVol) / avgVol) * 100 : 0
-    lines.push("Latest volume is " + Math.abs(volPct).toFixed(0) + "% " + (volPct >= 0 ? "above" : "below") + " its recent average.")
+    messages.push(uiMessage(volPct >= 0 ? "ta.volumeAbove" : "ta.volumeBelow", [Math.abs(volPct).toFixed(0)]))
   }
 
-  return { available: true, lines: lines, sma20: sma20, sma50: sma50, rsi14: rsi14, support: sr.support, resistance: sr.resistance }
+  return { available: true, messages: messages, lines: messageLines(messages), sma20: sma20, sma50: sma50, rsi14: rsi14, support: sr.support, resistance: sr.resistance }
 }
 
 // ---- Ticker tape.
@@ -1014,8 +1019,11 @@ function catalogText(catalogs, language, key, fallback) {
 function formatArgs(template, args) {
   var s = String(template == null ? "" : template)
   var list = args || []
-  for (var i = 0; i < list.length; i++) s = s.split("%" + (i + 1)).join(String(list[i]))
-  return s
+  // One pass, so an argument that itself contains "%2" is left alone.
+  return s.replace(/%(\d+)/g, function (match, n) {
+    var i = Number(n) - 1
+    return i >= 0 && i < list.length ? String(list[i]) : match
+  })
 }
 
 var SETTINGS_MESSAGES = {
@@ -1054,6 +1062,180 @@ function formatSettingsMessage(message, t) {
   var args = (message.args || []).slice()
   if (message.kind === "agentUnavailable" && args[1] === "custom") args[1] = tr("settings.custom", "Custom")
   return formatArgs(tr(spec.key, spec.fallback), args)
+}
+
+// ---- UI text outside Settings. English fallbacks live here so Model.js
+//      output (technical notes, screener warnings) and on-screen error text
+//      translate through the same catalogs; test/i18n.test.js keeps them in
+//      step with i18n/en.json.
+var UI_TEXT = {
+  "ta.notEnough": "Not enough chart data for technical analysis yet.",
+  "ta.thisSymbol": "This symbol",
+  "ta.trendUp": "%1 is in an uptrend over the selected chart, moving %2.",
+  "ta.trendDown": "%1 is in a downtrend over the selected chart, moving %2.",
+  "ta.trendSideways": "%1 is in a sideways range over the selected chart, moving %2.",
+  "ta.sma20Above": "Price is above SMA20 (%1), suggesting positive short-term momentum.",
+  "ta.sma20Below": "Price is below SMA20 (%1), suggesting weak short-term momentum.",
+  "ta.sma50Above": "SMA50 is %1; price is above it.",
+  "ta.sma50Below": "SMA50 is %1; price is below it.",
+  "ta.rsiOverbought": "RSI14 is %1 (overbought).",
+  "ta.rsiOversold": "RSI14 is %1 (oversold).",
+  "ta.rsiPositive": "RSI14 is %1 (positive).",
+  "ta.rsiSoft": "RSI14 is %1 (soft).",
+  "ta.rsiNeutral": "RSI14 is %1 (neutral).",
+  "ta.supportResistance": "Recent support is near %1; resistance is near %2.",
+  "ta.volumeAbove": "Latest volume is %1% above its recent average.",
+  "ta.volumeBelow": "Latest volume is %1% below its recent average.",
+  "error.noData": "No data",
+  "error.noCachedData": "No cached data",
+  "error.notFound": "Not Found",
+  "error.cancelled": "Cancelled",
+  "error.ghMissing": "gh CLI not found",
+  "error.ghExited": "gh exited with %1",
+  "error.ghUnexpected": "Unexpected gh output",
+  "error.gistOverLimit": "Gist file is over the watchlist limits",
+  "error.workFolder": "Could not create the private work folder",
+  "error.agentExited": "Agent exited with code %1",
+  "error.agentNotFound": "Agent command not found: %1. Set agentCommand or screenerCommand (see README).",
+  "error.agentNoResult": "the agent did not write %1",
+  "error.agentReadFailed": "could not read %1 (exit %2)",
+  "error.workFolderKept": "%1 — work folder kept: %2",
+  "error.resultRejected": "Result rejected: %1",
+  "error.saveFailed": "Could not save the result: %1",
+  "error.screenerBusy": "A prompt watchlist is already being generated",
+  "error.agentBusy": "The agent is busy with another run; wait for it or cancel it",
+  "error.noTheme": "Type a theme first",
+  "error.noDataFolder": "No private data folder",
+  "error.listsFull": "Already %1 lists: delete one first",
+  "error.noneChecked": "Check at least one symbol",
+  "agent.presetQuickTake": "Quick take",
+  "agent.presetTechnical": "Technical",
+  "agent.presetNews": "News & catalysts",
+  "agent.custom": "Custom",
+  "agent.analysis": "Analysis"
+}
+
+function uiText(key) {
+  return Object.prototype.hasOwnProperty.call(UI_TEXT, key) ? UI_TEXT[key] : key
+}
+
+function uiMessage(key, args) {
+  return { key: key, fallback: uiText(key), args: args ? args.slice() : [] }
+}
+
+// Fills a message through t(key, fallback); an argument may itself be a
+// message (e.g. "This symbol") and is translated first. Without t it gives
+// the English fallback, so the same message serves logs and prompts.
+function formatMessage(message, t) {
+  if (message === null || message === undefined) return ""
+  if (typeof message !== "object") return String(message)
+  var tr = typeof t === "function" ? t : function (key, fallback) { return fallback !== undefined ? fallback : key }
+  var args = []
+  var list = message.args || []
+  for (var i = 0; i < list.length; i++) {
+    var a = list[i]
+    args.push(a && typeof a === "object" && a.key ? formatMessage(a, tr) : a)
+  }
+  return formatArgs(tr(message.key, message.fallback !== undefined ? message.fallback : uiText(message.key)), args)
+}
+
+function messageLines(messages) {
+  var out = []
+  var list = messages || []
+  for (var i = 0; i < list.length; i++) out.push(formatMessage(list[i]))
+  return out
+}
+
+// Stored strings (quote.error in cache.json, job/gist errors) stay English;
+// these patterns translate them only where they are drawn. Groups listed in
+// `nested` are localized recursively; unknown text passes through.
+var DISPLAY_TEXT_PATTERNS = [
+  { re: /^No data$/, key: "error.noData" },
+  { re: /^No cached data$/, key: "error.noCachedData" },
+  { re: /^Not Found$/, key: "error.notFound" },
+  { re: /^Cancelled$/, key: "error.cancelled" },
+  { re: /^gh CLI not found$/, key: "error.ghMissing" },
+  { re: /^gh exited with (-?\d+)$/, key: "error.ghExited" },
+  { re: /^Unexpected gh output$/, key: "error.ghUnexpected" },
+  { re: /^Gist file is over the watchlist limits$/, key: "error.gistOverLimit" },
+  { re: /^Could not create the private work folder$/, key: "error.workFolder" },
+  { re: /^Agent exited with code (-?\d+)$/, key: "error.agentExited" },
+  { re: /^Agent command not found: (.*)\. Set agentCommand or screenerCommand \(see README\)\.$/, key: "error.agentNotFound" },
+  { re: /^the agent did not write (\S+)$/, key: "error.agentNoResult" },
+  { re: /^could not read (\S+) \(exit (-?\d+)\)$/, key: "error.agentReadFailed" },
+  { re: /^([\s\S]*) — work folder kept: ([\s\S]*)$/, key: "error.workFolderKept", nested: [0] },
+  { re: /^Result rejected: ([\s\S]*)$/, key: "error.resultRejected" },
+  { re: /^Could not save the result: ([\s\S]*)$/, key: "error.saveFailed" },
+  { re: /^A prompt watchlist is already being generated$/, key: "error.screenerBusy" },
+  { re: /^The agent is busy with another run; wait for it or cancel it$/, key: "error.agentBusy" },
+  { re: /^Type a theme first$/, key: "error.noTheme" },
+  { re: /^No private data folder$/, key: "error.noDataFolder" },
+  { re: /^Already (\d+) lists: delete one first$/, key: "error.listsFull" },
+  { re: /^Check at least one symbol$/, key: "error.noneChecked" }
+]
+
+function displayMessage(text) {
+  var s = String(text === null || text === undefined ? "" : text)
+  if (s === "") return null
+  for (var i = 0; i < DISPLAY_TEXT_PATTERNS.length; i++) {
+    var p = DISPLAY_TEXT_PATTERNS[i]
+    var m = p.re.exec(s)
+    if (!m) continue
+    var args = []
+    for (var g = 1; g < m.length; g++) {
+      var nested = p.nested && p.nested.indexOf(g - 1) !== -1 ? displayMessage(m[g]) : null
+      args.push(nested || m[g])
+    }
+    return uiMessage(p.key, args)
+  }
+  return null
+}
+
+function localizeText(text, t) {
+  var message = displayMessage(text)
+  return message ? formatMessage(message, t) : String(text === null || text === undefined ? "" : text)
+}
+
+// A row's error as drawn in the table: stored text stays as-is.
+function errorLabel(error, t) {
+  return localizeText(error || "No data", t)
+}
+
+// Built-in agent presets get a translated chip label; their prompt bodies
+// and any user-defined names are left alone.
+var AGENT_PRESET_LABEL_KEYS = {
+  "Quick take": "agent.presetQuickTake",
+  "Technical": "agent.presetTechnical",
+  "News & catalysts": "agent.presetNews",
+  "Custom": "agent.custom",
+  "Analysis": "agent.analysis"
+}
+
+function agentPresetLabel(name, t) {
+  var s = String(name === null || name === undefined ? "" : name)
+  var key = AGENT_PRESET_LABEL_KEYS[s]
+  if (!key) return s
+  return formatMessage(uiMessage(key), t)
+}
+
+// Dates follow the UI language (Qt locale names for Date.toLocaleString).
+var DATE_FORMATS = {
+  "en": { time: "HH:mm", weekday: "ddd", weekdayTime: "ddd HH:mm", dayMonth: "d MMM", dayMonthTime: "d MMM HH:mm" },
+  "zh-TW": { time: "HH:mm", weekday: "ddd", weekdayTime: "ddd HH:mm", dayMonth: "M月d日", dayMonthTime: "M月d日 HH:mm" }
+}
+
+function uiLocaleName(language) {
+  return language === "zh-TW" ? "zh_TW" : "en_US"
+}
+
+function dateFormat(kind, language) {
+  var table = DATE_FORMATS[language === "zh-TW" ? "zh-TW" : "en"]
+  return table[kind] || table.dayMonthTime
+}
+
+// English plurals: key + ".one" for exactly 1, else key + ".other".
+function pluralKey(key, count) {
+  return key + (Number(count) === 1 ? ".one" : ".other")
 }
 
 function themeStatusState(hasTheme, themeNameText) {
@@ -2499,10 +2681,16 @@ var SCREENER_WARNING_TEXT = {
 
 // warnings -> "3 duplicates dropped · 1 over the max, cut" (fixed order).
 function screenerWarningText(warnings) {
-  var parts = []
+  return messageLines(screenerWarningMessages(warnings)).join(" · ")
+}
+
+// Same order as screenerWarningText; keys are "screener.warn.<code>".
+function screenerWarningMessages(warnings) {
+  var out = []
   for (var code in SCREENER_WARNING_TEXT)
-    if (warnings && warnings[code]) parts.push(warnings[code] + " " + SCREENER_WARNING_TEXT[code])
-  return parts.join(" · ")
+    if (warnings && warnings[code])
+      out.push({ key: "screener.warn." + code, fallback: "%1 " + SCREENER_WARNING_TEXT[code], args: [warnings[code]] })
+  return out
 }
 
 // List name: the agent's name, else the prompt cut short, else a dated
@@ -2839,6 +3027,20 @@ if (typeof module !== "undefined") {
     parseCatalog: parseCatalog,
     catalogText: catalogText,
     formatArgs: formatArgs,
+    UI_TEXT: UI_TEXT,
+    uiText: uiText,
+    uiMessage: uiMessage,
+    formatMessage: formatMessage,
+    messageLines: messageLines,
+    displayMessage: displayMessage,
+    localizeText: localizeText,
+    errorLabel: errorLabel,
+    agentPresetLabel: agentPresetLabel,
+    uiLocaleName: uiLocaleName,
+    dateFormat: dateFormat,
+    pluralKey: pluralKey,
+    SCREENER_WARNING_TEXT: SCREENER_WARNING_TEXT,
+    screenerWarningMessages: screenerWarningMessages,
     SETTINGS_MESSAGES: SETTINGS_MESSAGES,
     settingsMessage: settingsMessage,
     formatSettingsMessage: formatSettingsMessage,

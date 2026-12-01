@@ -181,6 +181,24 @@ Panel {
     uiLanguageSetting: root.uiLanguageSetting
   }
 
+  // Views call tr() from bindings; reading i18nEpoch here makes those
+  // bindings re-run when the language or a catalog file changes.
+  readonly property string i18nEpoch: uiStrings.preference + ":" + uiStrings.language + ":" + uiStrings.systemLanguage + ":" + uiStrings.enText.length + ":" + uiStrings.zhTwText.length
+  readonly property string uiLanguage: uiStrings.language
+
+  function tr(key, fallback, args) {
+    var _ = root.i18nEpoch
+    return Model.formatArgs(uiStrings.t(key, fallback), args || [])
+  }
+
+  // Dates follow the UI language: "Tue 14:05" / "週二 14:05".
+  function formatDate(date, kind) {
+    var _ = root.i18nEpoch
+    if (date === null || date === undefined || date === "") return ""
+    var d = date instanceof Date ? date : new Date(date)
+    return d.toLocaleString(Qt.locale(Model.uiLocaleName(root.uiLanguage)), Model.dateFormat(kind, root.uiLanguage))
+  }
+
   readonly property var themeChoice: Model.chooseThemeSource([
     { path: homeDir + "/.config/omarchy/current/theme/colors.toml", text: configThemeText },
     { path: (Color.currentThemePath || "") + "/colors.toml", text: shellThemeText },
@@ -1003,7 +1021,7 @@ Panel {
   function formatStamp(ts, range) {
     if (ts === null || ts === undefined) return ""
     var d = new Date(ts * 1000)
-    return Qt.formatDateTime(d, range === "1d" ? "HH:mm" : (range === "5d" ? "ddd HH:mm" : "d MMM"))
+    return formatDate(d, range === "1d" ? "time" : (range === "5d" ? "weekdayTime" : "dayMonth"))
   }
 
   // A different list (edit, switch, import, gist pull) invalidates the rows

@@ -18,6 +18,27 @@ Column {
 
   property var stocks: null
   readonly property var job: stocks.screener
+
+  // UI text through the panel's reactive catalog lookup (stocks.tr reads the
+  // language epoch, so bindings re-run on a language switch). A bare stocks
+  // object, as in the offscreen tests, falls back to the English text.
+  function t(key, fallback, args) {
+    return page.stocks && typeof page.stocks.tr === "function" ? page.stocks.tr(key, fallback, args) : Model.formatArgs(fallback, args || [])
+  }
+  function tn(key, count, one, other, args) {
+    return page.t(Model.pluralKey(key, count), Number(count) === 1 ? one : other, args)
+  }
+  function tm(message) {
+    return Model.formatMessage(message, function(k, f) { return page.t(k, f) })
+  }
+  function tx(text) {
+    return Model.localizeText(text, function(k, f) { return page.t(k, f) })
+  }
+  function dateText(date, kind) {
+    if (!date) return ""
+    if (page.stocks && typeof page.stocks.formatDate === "function") return page.stocks.formatDate(date, kind)
+    return Qt.formatDateTime(date, Model.dateFormat(kind, "en"))
+  }
   readonly property bool fieldsLive: Model.screenerPageLive(stocks.opened, stocks.view)
   readonly property bool showForm: page.job.phase === "idle" || page.job.phase === "failed" || page.job.phase === "cancelled"
   readonly property bool showProgress: page.job.phase === "running" || page.job.phase === "reading" || page.job.phase === "saving"
@@ -65,12 +86,12 @@ Column {
 
     Chip {
       stocks: page.stocks
-      text: "‹ List"
+      text: page.t("common.backToList", "‹ List")
       onClicked: page.stocks.showList()
     }
     Text {
       anchors.verticalCenter: parent.verticalCenter
-      text: "Watchlist from prompt"
+      text: page.t("screener.title", "Watchlist from prompt")
       textFormat: Text.PlainText
       color: page.stocks.textColor
       font.family: page.stocks.fontFamily
@@ -102,7 +123,7 @@ Column {
     width: parent.width - Style.space(16)
     spacing: Style.space(6)
 
-    Caption { text: "Max symbols"; height: startChip.height; verticalAlignment: Text.AlignVCenter }
+    Caption { text: page.t("screener.maxSymbols", "Max symbols"); height: startChip.height; verticalAlignment: Text.AlignVCenter }
     Loader {
       id: maxLoader
       active: page.fieldsLive && page.showForm
@@ -114,18 +135,18 @@ Column {
     Caption {
       height: startChip.height
       verticalAlignment: Text.AlignVCenter
-      text: "a cap, not a target (1–" + Model.SCREENER_HARD_LIMIT + ")"
+      text: page.t("screener.capHint", "a cap, not a target (1–%1)", [Model.SCREENER_HARD_LIMIT])
     }
     Chip {
       stocks: page.stocks
-      text: (page.stocks.screenerWantReport ? "☑" : "☐") + " Research report"
+      text: (page.stocks.screenerWantReport ? "☑" : "☐") + " " + page.t("screener.report", "Research report")
       selected: page.stocks.screenerWantReport
       onClicked: page.stocks.screenerWantReport = !page.stocks.screenerWantReport
     }
     Chip {
       id: startChip
       stocks: page.stocks
-      text: "Start research"
+      text: page.t("screener.start", "Start research")
       active: !page.stocks.agentRunner.running && Model.screenerPromptText(page.stocks.screenerDraft) !== ""
       onClicked: page.stocks.startScreener()
     }
@@ -136,10 +157,10 @@ Column {
     x: Style.space(8)
     width: parent.width - Style.space(16)
     wrapMode: Text.Wrap
-    text: "Runs " + (page.stocks.screenerProviderName || page.stocks.screenerCommand[0] || "Claude")
-      + " in a private folder. It needs web search and permission to write files there. "
-      + "Symbols Yahoo cannot find stay checked but are marked Not found; indices and crypto are left out."
-      + (page.stocks.agentProviderNote ? " " + page.stocks.agentProviderNote : "")
+    readonly property string providerNote: Model.formatSettingsMessage(page.stocks.agentProviderNoteMessage, function(k, f) { return page.t(k, f) })
+    text: page.t("screener.runs", "Runs %1 in a private folder. It needs web search and permission to write files there. Symbols Yahoo cannot find stay checked but are marked Not found; indices and crypto are left out.",
+        [page.stocks.screenerProviderName || page.stocks.screenerCommand[0] || "Claude"])
+      + (providerNote ? " " + providerNote : "")
   }
 
   // ---- Progress.
@@ -162,8 +183,10 @@ Column {
       font.pixelSize: page.stocks.fonts.caption
       text: {
         var p = page.job.phase
-        var what = p === "running" ? "Researching" : p === "reading" ? "Reading result" : p === "saving" ? "Saving" : "Checking symbols on Yahoo"
-        return what + "… " + page.job.elapsed
+        if (p === "running") return page.t("screener.researching", "Researching… %1", [page.job.elapsed])
+        if (p === "reading") return page.t("screener.reading", "Reading result… %1", [page.job.elapsed])
+        if (p === "saving") return page.t("screener.saving", "Saving… %1", [page.job.elapsed])
+        return page.t("screener.verifying", "Checking symbols on Yahoo… %1", [page.job.elapsed])
       }
     }
     Chip {
@@ -172,7 +195,7 @@ Column {
       anchors.verticalCenter: parent.verticalCenter
       visible: page.job.phase === "running" || page.job.phase === "verifying"
       stocks: page.stocks
-      text: "Cancel"
+      text: page.t("common.cancel", "Cancel")
       onClicked: page.job.cancel()
     }
   }
@@ -188,7 +211,7 @@ Column {
     color: page.stocks.mutedForeground
     font.family: page.stocks.fontFamily
     font.pixelSize: page.stocks.fonts.caption
-    text: "Theme: " + page.job.prompt + " · max " + page.job.limit + (page.job.wantReport ? " · with report" : "")
+    text: page.t("screener.themeLine", "Theme: %1 · max %2", [page.job.prompt, page.job.limit]) + (page.job.wantReport ? " · " + page.t("screener.withReport", "with report") : "")
   }
 
   Text {
@@ -200,7 +223,7 @@ Column {
     color: page.job.phase === "cancelled" ? page.stocks.mutedForeground : page.stocks.urgentForeground
     font.family: page.stocks.fontFamily
     font.pixelSize: page.stocks.fonts.caption
-    text: page.job.error
+    text: page.tx(page.job.error)
   }
 
   Text {
@@ -212,7 +235,7 @@ Column {
     color: page.stocks.urgentForeground
     font.family: page.stocks.fontFamily
     font.pixelSize: page.stocks.fonts.caption
-    text: page.stocks.screenerMessage
+    text: page.tx(page.stocks.screenerMessage)
   }
 
   // Agent stdout, newest lines last. Plain text only.
@@ -247,7 +270,7 @@ Column {
     width: parent.width - Style.space(16)
     spacing: Style.space(6)
 
-    Caption { text: "List name"; height: addChip.height; verticalAlignment: Text.AlignVCenter }
+    Caption { text: page.t("screener.listName", "List name"); height: addChip.height; verticalAlignment: Text.AlignVCenter }
     Loader {
       id: nameLoader
       active: page.fieldsLive && page.job.phase === "preview"
@@ -260,38 +283,38 @@ Column {
       id: addChip
       visible: page.job.phase === "preview"
       stocks: page.stocks
-      text: "Add as list"
+      text: page.t("screener.addAsList", "Add as list")
       active: page.job.checkedCount > 0 && !page.listsFull
       onClicked: page.stocks.addScreenerWatchlist()
     }
     Chip {
       visible: page.job.phase === "preview"
       stocks: page.stocks
-      text: "All"
+      text: page.t("screener.all", "All")
       onClicked: page.job.setAllChecked(true)
     }
     Chip {
       visible: page.job.phase === "preview"
       stocks: page.stocks
-      text: "None"
+      text: page.t("screener.none", "None")
       onClicked: page.job.setAllChecked(false)
     }
     Chip {
       visible: page.job.phase === "preview"
       stocks: page.stocks
-      text: "Discard"
+      text: page.t("screener.discard", "Discard")
       onClicked: page.stocks.discardScreener()
     }
     Chip {
       visible: page.job.reportPath !== ""
       stocks: page.stocks
-      text: "Open report ↗"
+      text: page.t("screener.openReport", "Open report ↗")
       onClicked: page.stocks.openScreenerReport()
     }
     Chip {
       visible: page.job.phase === "added"
       stocks: page.stocks
-      text: "Done"
+      text: page.t("screener.done", "Done")
       onClicked: page.stocks.discardScreener()
     }
   }
@@ -302,14 +325,19 @@ Column {
     width: parent.width - Style.space(16)
     wrapMode: Text.Wrap
     text: {
-      if (page.job.phase === "added") return "Added list “" + page.job.addedName + "” with " + page.job.checkedCount + " symbols. Reasons and sources: " + page.job.sidecarPath
-      var parts = [page.job.rows.length + " symbols", page.job.checkedCount + " checked"]
-      if (page.notFoundCount > 0) parts.push(page.notFoundCount + " not found on Yahoo")
-      if (page.job.rows.length === 0) parts = ["The agent found nothing that fits"]
-      var notes = Model.screenerWarningText(page.job.warnings)
-      if (notes !== "") parts.push(notes)
-      if (page.job.wantReport && page.job.reportPath === "" && page.job.reportNote !== "") parts.push("report " + page.job.reportNote)
-      if (page.listsFull) parts.push("already " + Model.MAX_WATCHLISTS + " lists: delete one to add this")
+      if (page.job.phase === "added")
+        return page.tn("screener.added", page.job.checkedCount,
+          "Added list “%1” with %2 symbol. Reasons and sources: %3",
+          "Added list “%1” with %2 symbols. Reasons and sources: %3",
+          [page.job.addedName, page.job.checkedCount, page.job.sidecarPath])
+      var parts = [page.tn("screener.symbols", page.job.rows.length, "%1 symbol", "%1 symbols", [page.job.rows.length]),
+        page.t("screener.checked", "%1 checked", [page.job.checkedCount])]
+      if (page.notFoundCount > 0) parts.push(page.t("screener.notFound", "%1 not found on Yahoo", [page.notFoundCount]))
+      if (page.job.rows.length === 0) parts = [page.t("screener.nothing", "The agent found nothing that fits")]
+      var warnings = Model.screenerWarningMessages(page.job.warnings)
+      for (var i = 0; i < warnings.length; i++) parts.push(page.tm(warnings[i]))
+      if (page.job.wantReport && page.job.reportPath === "" && page.job.reportNote !== "") parts.push(page.t("screener.reportNote", "report %1", [page.job.reportNote]))
+      if (page.listsFull) parts.push(page.t("screener.listsFullNote", "already %1 lists: delete one to add this", [Model.MAX_WATCHLISTS]))
       return parts.join(" · ")
     }
   }
@@ -375,10 +403,10 @@ Column {
               text: {
                 var s = row.modelData.yahooStatus
                 if (s === "ok") return "✓ Yahoo" + (row.modelData.yahooName !== "" ? " · " + row.modelData.yahooName : "")
-                if (s === "not_found") return "Not found"
-                if (s === "unsupported") return "Unsupported type" + (row.modelData.yahooName !== "" ? " · " + row.modelData.yahooName : "")
-                if (s === "pending") return "checking…"
-                return "Yahoo error"
+                if (s === "not_found") return page.t("screener.rowNotFound", "Not found")
+                if (s === "unsupported") return page.t("screener.rowUnsupported", "Unsupported type") + (row.modelData.yahooName !== "" ? " · " + row.modelData.yahooName : "")
+                if (s === "pending") return page.t("screener.rowChecking", "checking…")
+                return page.t("screener.rowYahooError", "Yahoo error")
               }
               color: row.modelData.yahooStatus === "not_found" || row.modelData.yahooStatus === "unsupported" ? page.stocks.urgentForeground : page.stocks.mutedForeground
               elide: Text.ElideRight
@@ -389,7 +417,7 @@ Column {
             Text {
               anchors.verticalCenter: parent.verticalCenter
               textFormat: Text.PlainText
-              text: row.modelData.market + " · " + row.modelData.sources.length + (row.modelData.sources.length === 1 ? " source" : " sources")
+              text: row.modelData.market + " · " + page.tn("screener.sources", row.modelData.sources.length, "%1 source", "%1 sources", [row.modelData.sources.length])
               color: page.stocks.mutedForeground
               font.family: page.stocks.fontFamily
               font.pixelSize: page.stocks.fonts.caption
@@ -420,7 +448,7 @@ Column {
       id: promptInput
       objectName: "screenerPrompt"
       width: promptLoader.width
-      placeholderText: "Theme, e.g. 台股 AI 伺服器散熱供應鏈 ⏎"
+      placeholderText: page.t("screener.themePlaceholder", "Theme, e.g. 台股 AI 伺服器散熱供應鏈 ⏎")
       foreground: page.stocks.textColor
       font.family: page.stocks.fontFamily
       font.pixelSize: page.stocks.fonts.bodySmall
@@ -493,7 +521,7 @@ Column {
       id: nameInput
       objectName: "screenerListName"
       width: nameLoader.width
-      placeholderText: "List name"
+      placeholderText: page.t("screener.listName", "List name")
       foreground: page.stocks.textColor
       font.family: page.stocks.fontFamily
       font.pixelSize: page.stocks.fonts.caption
