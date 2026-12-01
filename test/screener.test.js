@@ -581,6 +581,39 @@ test("screener text fields exist only through Loaders gated on the screener page
   assert.equal(Model.screenerPageLive("true", "screener"), false)
 })
 
+test("screener text fields keep an IME preedit: no live draft binding, no text writes or Enter while composing", () => {
+  const view = fs.readFileSync(path.join(root, "ScreenerView.qml"), "utf8")
+  // A Bopomofo IME left bare 注音 in the theme field: the live binding and
+  // the `text = text.slice(...)` clamp both write `text` back.
+  assert.doesNotMatch(view, /^\s*text:\s*page\.stocks\.screener\w*Draft/m)
+  assert.doesNotMatch(view, /onTextChanged/)
+  assert.doesNotMatch(view, /\btext\s*=\s*text\.slice/)
+  const sync = view.slice(view.indexOf("function syncDraft("), view.indexOf("function restoreDraft("))
+  const restore = view.slice(view.indexOf("function restoreDraft("), view.indexOf("}\n", view.indexOf("function restoreDraft(")) + 2)
+  assert.match(sync, /^function syncDraft\(field, key\) \{\n\s*if \(field\.inputMethodComposing\) return\n/)
+  assert.match(restore, /^function restoreDraft\(field, key\) \{\n\s*if \(field\.inputMethodComposing\) return\n/)
+  // The only `text` write in the page is the guarded one in restoreDraft.
+  assert.deepEqual(view.match(/\.text = /g), [".text = "])
+  const fields = [
+    ["promptField", "promptInput", "screenerDraft", "Model.MAX_SCREENER_PROMPT_LENGTH"],
+    ["maxField", "maxInput", "screenerMaxDraft", "3"],
+    ["nameField", "nameInput", "screenerListDraft", "Model.MAX_WATCHLIST_NAME_LENGTH"]
+  ]
+  for (const [component, id, key, max] of fields) {
+    const start = view.indexOf("id: " + component)
+    const end = view.indexOf("\n  }\n", start)
+    const body = view.slice(start, end)
+    assert.ok(start > 0 && end > start, component)
+    assert.ok(body.includes("maximumLength: " + max), component + " caps length via maximumLength")
+    assert.ok(body.includes(`Component.onCompleted: page.restoreDraft(${id}, "${key}")`), component + " restores its draft")
+    assert.ok(body.includes(`onTextEdited: page.syncDraft(${id}, "${key}")`), component + " syncs on user edits")
+    assert.match(body, /onInputMethodComposingChanged: \{\n\s*page\.stocks\.editing = activeFocus \|\| inputMethodComposing\n\s*if \(!inputMethodComposing\) page\.syncDraft/, component)
+    assert.match(body, /onActiveFocusChanged: page\.stocks\.editing = activeFocus \|\| inputMethodComposing/, component)
+    assert.match(body, /onAccepted: \{\n\s*if \(inputMethodComposing\) return\n/, component + " ignores Enter while composing")
+    assert.match(body, /Keys\.onEscapePressed: function\(event\) \{\n\s*if \(inputMethodComposing\) \{ event\.accepted = false; return \}/, component)
+  }
+})
+
 test("confirming adds one list and never goes through importWatchlistsText", () => {
   const panel = fs.readFileSync(path.join(root, "Panel.qml"), "utf8")
   const start = panel.indexOf("function addScreenerWatchlist()")

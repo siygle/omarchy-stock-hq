@@ -31,6 +31,23 @@ Column {
 
   Component.onDestruction: if (stocks) stocks.editing = false
 
+  // The three fields below keep their text in Panel drafts without a live
+  // `text:` binding. A Bopomofo/Chewing IME holds the syllable as preedit;
+  // a binding that writes `text` back (or a `text = slice` clamp) can reset the
+  // input method, which leaves bare 注音符號 in the field. So: restore the
+  // draft once when the field is created, copy it out only on user edits
+  // once composition has committed, and never assign `text` mid-composition.
+  // Length is capped by maximumLength, which Qt applies to the committed string.
+  function syncDraft(field, key) {
+    if (field.inputMethodComposing) return
+    if (page.stocks[key] !== field.text) page.stocks[key] = field.text
+  }
+  function restoreDraft(field, key) {
+    if (field.inputMethodComposing) return
+    var draft = page.stocks[key]
+    if (field.text !== draft) field.text = draft
+  }
+
   spacing: Style.space(8)
   width: parent ? parent.width : implicitWidth
 
@@ -398,66 +415,109 @@ Column {
   Component {
     id: promptField
     TextField {
+      id: promptInput
       objectName: "screenerPrompt"
       width: promptLoader.width
-      text: page.stocks.screenerDraft
       placeholderText: "Theme, e.g. 台股 AI 伺服器散熱供應鏈 ⏎"
       foreground: page.stocks.textColor
       font.family: page.stocks.fontFamily
       font.pixelSize: page.stocks.fonts.bodySmall
       verticalPadding: Style.spacing.controlPaddingY
-      onTextChanged: {
-        if (text.length > Model.MAX_SCREENER_PROMPT_LENGTH) text = text.slice(0, Model.MAX_SCREENER_PROMPT_LENGTH)
-        page.stocks.screenerDraft = text
+      maximumLength: Model.MAX_SCREENER_PROMPT_LENGTH
+      Component.onCompleted: page.restoreDraft(promptInput, "screenerDraft")
+      onTextEdited: page.syncDraft(promptInput, "screenerDraft")
+      onInputMethodComposingChanged: {
+        page.stocks.editing = activeFocus || inputMethodComposing
+        if (!inputMethodComposing) page.syncDraft(promptInput, "screenerDraft")
       }
-      onActiveFocusChanged: page.stocks.editing = activeFocus
+      onActiveFocusChanged: page.stocks.editing = activeFocus || inputMethodComposing
       onAccepted: {
+        if (inputMethodComposing) return
+        page.syncDraft(promptInput, "screenerDraft")
         page.stocks.releaseInput()
         page.stocks.startScreener()
       }
-      Keys.onEscapePressed: page.stocks.releaseInput()
+      Keys.onEscapePressed: function(event) {
+        if (inputMethodComposing) { event.accepted = false; return }
+        page.stocks.releaseInput()
+      }
+      // Drafts changed from outside (preview list name, normalized max).
+      Connections {
+        target: page.stocks
+        function onScreenerDraftChanged() { page.restoreDraft(promptInput, "screenerDraft") }
+      }
     }
   }
 
   Component {
     id: maxField
     TextField {
+      id: maxInput
       objectName: "screenerMax"
       width: maxLoader.width
-      text: page.stocks.screenerMaxDraft
       placeholderText: String(Model.SCREENER_DEFAULT_MAX_ITEMS)
       foreground: page.stocks.textColor
       font.family: page.stocks.fontFamily
       font.pixelSize: page.stocks.fonts.caption
       verticalPadding: Style.space(2)
-      onTextChanged: {
-        if (text.length > 3) text = text.slice(0, 3)
-        page.stocks.screenerMaxDraft = text
+      maximumLength: 3
+      Component.onCompleted: page.restoreDraft(maxInput, "screenerMaxDraft")
+      onTextEdited: page.syncDraft(maxInput, "screenerMaxDraft")
+      onInputMethodComposingChanged: {
+        page.stocks.editing = activeFocus || inputMethodComposing
+        if (!inputMethodComposing) page.syncDraft(maxInput, "screenerMaxDraft")
       }
-      onActiveFocusChanged: page.stocks.editing = activeFocus
-      onAccepted: page.stocks.releaseInput()
-      Keys.onEscapePressed: page.stocks.releaseInput()
+      onActiveFocusChanged: page.stocks.editing = activeFocus || inputMethodComposing
+      onAccepted: {
+        if (inputMethodComposing) return
+        page.syncDraft(maxInput, "screenerMaxDraft")
+        page.stocks.releaseInput()
+      }
+      Keys.onEscapePressed: function(event) {
+        if (inputMethodComposing) { event.accepted = false; return }
+        page.stocks.releaseInput()
+      }
+      // Drafts changed from outside (preview list name, normalized max).
+      Connections {
+        target: page.stocks
+        function onScreenerMaxDraftChanged() { page.restoreDraft(maxInput, "screenerMaxDraft") }
+      }
     }
   }
 
   Component {
     id: nameField
     TextField {
+      id: nameInput
       objectName: "screenerListName"
       width: nameLoader.width
-      text: page.stocks.screenerListDraft
       placeholderText: "List name"
       foreground: page.stocks.textColor
       font.family: page.stocks.fontFamily
       font.pixelSize: page.stocks.fonts.caption
       verticalPadding: Style.space(2)
-      onTextChanged: {
-        if (text.length > Model.MAX_WATCHLIST_NAME_LENGTH) text = text.slice(0, Model.MAX_WATCHLIST_NAME_LENGTH)
-        page.stocks.screenerListDraft = text
+      maximumLength: Model.MAX_WATCHLIST_NAME_LENGTH
+      Component.onCompleted: page.restoreDraft(nameInput, "screenerListDraft")
+      onTextEdited: page.syncDraft(nameInput, "screenerListDraft")
+      onInputMethodComposingChanged: {
+        page.stocks.editing = activeFocus || inputMethodComposing
+        if (!inputMethodComposing) page.syncDraft(nameInput, "screenerListDraft")
       }
-      onActiveFocusChanged: page.stocks.editing = activeFocus
-      onAccepted: page.stocks.releaseInput()
-      Keys.onEscapePressed: page.stocks.releaseInput()
+      onActiveFocusChanged: page.stocks.editing = activeFocus || inputMethodComposing
+      onAccepted: {
+        if (inputMethodComposing) return
+        page.syncDraft(nameInput, "screenerListDraft")
+        page.stocks.releaseInput()
+      }
+      Keys.onEscapePressed: function(event) {
+        if (inputMethodComposing) { event.accepted = false; return }
+        page.stocks.releaseInput()
+      }
+      // Drafts changed from outside (preview list name, normalized max).
+      Connections {
+        target: page.stocks
+        function onScreenerListDraftChanged() { page.restoreDraft(nameInput, "screenerListDraft") }
+      }
     }
   }
 }

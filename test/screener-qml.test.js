@@ -54,7 +54,7 @@ server.listen(0, "127.0.0.1", () => fs.writeFileSync(${JSON.stringify(portFile)}
       { env, encoding: "utf8", timeout: 30000 })
     const out = (run.stdout || "") + "\n" + (run.stderr || "")
     assert.equal(run.status, 0, out)
-    assert.match(run.stdout, /Totals: 5 passed, 0 failed/, out)
+    assert.match(run.stdout, /Totals: 9 passed, 0 failed/, out)
     assert.doesNotMatch(out, /TypeError|ReferenceError|Unable to assign/, out)
     const hits = fs.existsSync(hitLog) ? fs.readFileSync(hitLog, "utf8") : ""
     assert.equal(hits, "", "image fetch log:\n" + hits)
