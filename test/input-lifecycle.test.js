@@ -67,7 +67,7 @@ test("external labels are plain text, not AutoText", () => {
   const bar = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8")
   assert.match(chip, /textFormat:\s*Text\.PlainText/)
   assert.match(table, /component Cell: Text \{[^}]*textFormat:\s*Text\.PlainText/)
-  assert.match(detail, /textFormat:\s*Text\.PlainText[\s\S]{0,80}detail\.quote\.name/)
+  assert.match(detail, /textFormat:\s*Text\.PlainText[\s\S]{0,80}detail\.nameText\(detail\.quote\)/)
   assert.match(bar, /textFormat:\s*Text\.PlainText/)
   assert.match(panel, /active:\s*Model\.listPageLive\(root\.opened,\s*root\.view\)/)
 })

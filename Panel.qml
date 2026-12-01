@@ -46,6 +46,12 @@ Panel {
   //      data lives in XDG state so it survives shell restarts.
   readonly property string cacheDir: homeDir + "/.local/state/omarchy-stock-hq"
   readonly property string cachePath: cacheDir + "/cache.json"
+  // TWSE/TPEx short names for a zh-TW UI (display only; see Model.js).
+  readonly property string twNamesPath: cacheDir + "/tw-names.json"
+  property bool twNamesLoaded: false
+  property var twNamesCache: ({ version: 1, sources: {} })
+  property real twNamesAttemptAt: 0
+  readonly property var twNameLookup: Model.twNameLookup(twNamesCache)
   property bool cacheLoaded: false
 
   // ---- UI preferences (inline on this widget's shell.json entry).
@@ -189,6 +195,35 @@ Panel {
   function tr(key, fallback, args) {
     var _ = root.i18nEpoch
     return Model.formatArgs(uiStrings.t(key, fallback), args || [])
+  }
+
+  // Name drawn for a quote: TWSE/TPEx short name for .TW/.TWO in zh-TW,
+  // else Yahoo's. quote.name itself is never changed.
+  function displayName(quote) {
+    return Model.displayName(quote, root.uiLanguage, root.twNameLookup)
+  }
+
+  function loadTwNames(raw) {
+    twNamesCache = Model.parseTwNameCache(raw)
+    twNamesLoaded = true
+    maybeFetchTwNames()
+  }
+
+  // Never blocks quotes: runs on its own process, names appear when ready.
+  function maybeFetchTwNames() {
+    if (!twNamesLoaded || twNamesProc.running) return
+    var now = Date.now()
+    if (!Model.twNamesShouldFetch(root.uiLanguage, root.symbols, twNamesCache, now, twNamesAttemptAt)) return
+    twNamesAttemptAt = now
+    twNamesProc.command = Model.twNamesCommand(userAgent)
+    twNamesProc.running = true
+  }
+
+  function handleTwNamesOutput(text) {
+    var merged = Model.mergeTwNameFetch(twNamesCache, text, Date.now())
+    if (!merged.changed) return
+    twNamesCache = merged.cache
+    twNamesFile.setText(JSON.stringify(merged.cache) + "\n")
   }
 
   // Dates follow the UI language: "Tue 14:05" / "週二 14:05".
@@ -847,6 +882,7 @@ Panel {
     retries = 0
     startFetch()
     syncNow()
+    maybeFetchTwNames()
   }
 
   function startFetch() {
@@ -1038,8 +1074,10 @@ Panel {
     cacheLoaded = false
     fetchProc.running = false
     if (view === "detail" && symbols.indexOf(detailSymbol) === -1) view = "list"
-    Qt.callLater(function() { cacheFile.reload(); root.startFetch() })
+    Qt.callLater(function() { cacheFile.reload(); root.startFetch(); root.maybeFetchTwNames() })
   }
+  // A switch to zh-TW may need the Taiwan name lists.
+  onUiLanguageChanged: maybeFetchTwNames()
 
   onActiveRangeChanged: if (root.opened) ensureChartSeries(false)
   onDisplayCurrencyChanged: ensureRates()
@@ -1074,6 +1112,24 @@ Panel {
     onLoadFailed: root.loadCache("")
   }
 
+  FileView {
+    id: twNamesFile
+    path: root.twNamesPath
+    atomicWrites: true
+    printErrors: false
+    onLoaded: root.loadTwNames(text())
+    onLoadFailed: root.loadTwNames("")
+  }
+
+  // Fixed exchange URLs; output is parsed per source and bounded in Model.
+  Process {
+    id: twNamesProc
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.handleTwNamesOutput(text)
+    }
+  }
+
   Timer {
     id: cacheSaveTimer
     interval: 300
@@ -1093,8 +1149,8 @@ Panel {
 
   Process {
     id: storageProc
-    command: Model.privateStorageCommand([root.cacheDir, root.watchlistsDir], [root.watchlistsPath, root.cachePath])
-    onExited: Qt.callLater(function() { watchlistsFile.reload(); cacheFile.reload(); root.startFetch() })
+    command: Model.privateStorageCommand([root.cacheDir, root.watchlistsDir], [root.watchlistsPath, root.cachePath, root.twNamesPath])
+    onExited: Qt.callLater(function() { watchlistsFile.reload(); cacheFile.reload(); twNamesFile.reload(); root.startFetch() })
   }
 
   // An export holds the same private lists: Model.exportCommand writes a

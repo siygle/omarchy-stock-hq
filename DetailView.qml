@@ -42,6 +42,10 @@ Column {
   function tx(text) {
     return Model.localizeText(text, function(k, f) { return detail.t(k, f) })
   }
+  function nameText(quote) {
+    if (detail.stocks && typeof detail.stocks.displayName === "function") return detail.stocks.displayName(quote)
+    return quote && quote.name ? quote.name : ""
+  }
   function dateText(date, kind) {
     if (!date) return ""
     if (detail.stocks && typeof detail.stocks.formatDate === "function") return detail.stocks.formatDate(date, kind)
@@ -124,7 +128,7 @@ Column {
       Text {
         width: parent.width
         textFormat: Text.PlainText
-        text: detail.quote ? (detail.quote.name || detail.quote.symbol) : ""
+        text: detail.quote ? (detail.nameText(detail.quote) || detail.quote.symbol) : ""
         elide: Text.ElideRight
         color: detail.stocks.textColor
         font.family: detail.stocks.fontFamily

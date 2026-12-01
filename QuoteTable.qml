@@ -29,6 +29,11 @@ Column {
   function tx(text) {
     return Model.localizeText(text, function(k, f) { return table.t(k, f) })
   }
+  // TWSE/TPEx short name in zh-TW for .TW/.TWO, else Yahoo's name.
+  function nameText(quote) {
+    if (table.stocks && typeof table.stocks.displayName === "function") return table.stocks.displayName(quote)
+    return quote && quote.name ? quote.name : ""
+  }
   function dateText(date, kind) {
     if (!date) return ""
     if (table.stocks && typeof table.stocks.formatDate === "function") return table.stocks.formatDate(date, kind)
@@ -500,7 +505,7 @@ Column {
             }
             Cell {
               column: "name"
-              text: row.valid ? row.q.name : table.tx(row.q.error || "No data")
+              text: row.valid ? table.nameText(row.q) : table.tx(row.q.error || "No data")
               color: table.stocks.mutedForeground
               font.italic: !row.valid
             }

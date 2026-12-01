@@ -54,7 +54,9 @@ TestCase {
       editingIndex: -1, fetchError: "", activeWatchlist: 0,
       activeList: ({ name: "Main", symbols: ["AAPL", "2330.TW"] }), symbols: ["AAPL", "2330.TW"],
       watchlists: [{ name: "Main", symbols: ["AAPL", "2330.TW"] }, { name: "台灣", symbols: ["2330.TW"] }],
-      tableQuotes: [quote("AAPL", "Apple Inc.", 189.2, 188.0), Model.emptyQuote("2330.TW", "No cached data")],
+      tableQuotes: [quote("AAPL", "Apple Inc.", 189.2, 188.0), quote("2317.TW", "Hon Hai Precision Industry Co., Ltd.", 220, 218),
+        quote("0700.HK", "TENCENT", 400, 398), Model.emptyQuote("2330.TW", "No cached data")],
+      displayName: function(q) { return Model.displayName(q, "zh-TW", { TW: { "2317": "鴻海", "2330": "台積電" }, TWO: {} }) },
       gistSync: gist, screener: { phase: "idle", busy: false, elapsed: "" },
       detailQuote: detailQuote, activeRange: "5d", chartLoading: false, appAvailable: true,
       agentPrompts: Model.DEFAULT_AGENT_PROMPTS,
@@ -101,7 +103,8 @@ TestCase {
     var want = ["代號", "名稱", "成交", "漲跌", "量", "更新於 ", "+ 清單", "+ 用提示詞建立", "刪除清單", "尚無快取資料",
       "點一列（或 j/k + Enter）", "在跑馬燈按滑鼠中鍵重新整理", "同步", "開啟 Gist ↗", "Gist ✓ ", "新增代號，例如 TW:2330 ⏎", "週"]
     for (var i = 0; i < want.length; i++) verify(has(list, want[i]), want[i] + " missing in " + JSON.stringify(list))
-    verify(has(list, "Apple Inc."), "Yahoo names stay as served")
+    verify(has(list, "Apple Inc.") && has(list, "TENCENT"), "non-Taiwan names stay as Yahoo serves them")
+    verify(has(list, "鴻海") && !has(list, "Hon Hai"), "zh-TW draws the TWSE short name for .TW")
     verify(has(list, "Stock HQ"), "brand stays")
     verify(has(list, "52w") && has(list, "1D"), "kept abbreviations")
   }

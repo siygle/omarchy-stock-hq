@@ -296,6 +296,164 @@ function stdinCommand(script, args, payload) {
   return { command: ["sh", "-c", script, "sh"].concat(args || []), stdin: String(payload) }
 }
 
+// ---- Taiwan short names (display only, zh-TW UI).
+//      Yahoo's English name stays the quote's name everywhere it is stored or
+//      sent (cache.json, gist, agent {name}). When the UI language is zh-TW,
+//      QuoteTable/DetailView draw the exchange's own Traditional Chinese
+//      short name for .TW (TWSE) and .TWO (TPEx main board, then 興櫃) codes
+//      instead. The lists are fetched at most daily into a separate cache
+//      file. All three endpoints answer plain browser-style user agents
+//      (the panel's userAgent works); they are fixed URLs, so argv is fine.
+var TW_NAME_SOURCES = [
+  { id: "twse", suffix: "TW", url: "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", code: "Code", name: "Name" },
+  { id: "tpex", suffix: "TWO", url: "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_quotes", code: "SecuritiesCompanyCode", name: "CompanyName" },
+  { id: "tpex_esb", suffix: "TWO", url: "https://www.tpex.org.tw/openapi/v1/tpex_esb_latest_statistics", code: "SecuritiesCompanyCode", name: "CompanyName" }
+]
+var TW_NAMES_TTL_MS = 24 * 60 * 60 * 1000
+var TW_NAMES_RETRY_MS = 60 * 60 * 1000
+var TW_NAMES_MAX_BYTES = 6 * 1024 * 1024
+var TW_NAMES_MAX_ENTRIES = 5000
+var TW_NAMES_MAX_NAME_LENGTH = 40
+var TW_NAMES_BATCH_SECONDS = 150
+var TW_NAMES_MARKER = "@@stock-hq-tw-names"
+
+// "2330.TW" -> { suffix: "TW", code: "2330" }; "6488.two" -> TWO; else null.
+function twListedCode(symbol) {
+  var m = /^([0-9A-Z]{4,6})\.(TW|TWO)$/.exec(String(symbol || "").trim().toUpperCase())
+  return m ? { code: m[1], suffix: m[2] } : null
+}
+
+// One exchange list -> { code: name }, exact codes only. Names are kept as
+// the exchange serves them (trimmed, bounded, no control characters).
+function parseTwNameList(raw, codeField, nameField) {
+  var list
+  try { list = typeof raw === "string" ? JSON.parse(raw) : raw } catch (e) { return null }
+  if (!Array.isArray(list)) return null
+  var out = {}
+  var n = 0
+  for (var i = 0; i < list.length && n < TW_NAMES_MAX_ENTRIES; i++) {
+    var row = list[i]
+    if (!row || typeof row !== "object") continue
+    var code = typeof row[codeField] === "string" ? row[codeField].trim().toUpperCase() : ""
+    var name = typeof row[nameField] === "string" ? row[nameField].trim() : ""
+    if (!/^[0-9A-Z]{4,6}$/.test(code) || name === "" || /[\u0000-\u001f\u007f]/.test(name)) continue
+    if (Object.prototype.hasOwnProperty.call(out, code)) continue
+    out[code] = name.slice(0, TW_NAMES_MAX_NAME_LENGTH)
+    n++
+  }
+  return out
+}
+
+// Cache file: { version: 1, sources: { twse: { at, names }, ... } }.
+function parseTwNameCache(raw) {
+  var parsed = null
+  try { parsed = JSON.parse(String(raw || "")) } catch (e) { parsed = null }
+  var out = { version: 1, sources: {} }
+  if (!parsed || parsed.version !== 1 || !parsed.sources || typeof parsed.sources !== "object") return out
+  for (var i = 0; i < TW_NAME_SOURCES.length; i++) {
+    var id = TW_NAME_SOURCES[i].id
+    var src = parsed.sources[id]
+    if (!src || typeof src !== "object" || typeof src.at !== "number") continue
+    var names = parseTwNameList(Object.keys(src.names || {}).map(function (code) { return { c: code, n: src.names[code] } }), "c", "n")
+    if (names) out.sources[id] = { at: src.at, names: names }
+  }
+  return out
+}
+
+// Stale when any source is missing or older than the TTL.
+function twNamesStale(cache, now) {
+  var sources = (cache && cache.sources) || {}
+  for (var i = 0; i < TW_NAME_SOURCES.length; i++) {
+    var src = sources[TW_NAME_SOURCES[i].id]
+    if (!src || typeof src.at !== "number" || now - src.at >= TW_NAMES_TTL_MS || src.at > now + TW_NAMES_TTL_MS) return true
+  }
+  return false
+}
+
+// Should the panel fetch now? Only for a zh-TW UI showing a Taiwan symbol,
+// once the cache file has been read, with at most one attempt per hour.
+function twNamesShouldFetch(language, symbols, cache, now, lastAttempt) {
+  if (language !== "zh-TW") return false
+  var any = false
+  var list = symbols || []
+  for (var i = 0; i < list.length && !any; i++) any = twListedCode(list[i]) !== null
+  if (!any || !twNamesStale(cache, now)) return false
+  return !(typeof lastAttempt === "number" && lastAttempt > 0 && now - lastAttempt < TW_NAMES_RETRY_MS)
+}
+
+// One curl for all sources; each transfer ends with "MARKER <http code>".
+// timeout bounds the batch, head -c the bytes, --max-filesize each body.
+function twNamesCommand(userAgent) {
+  var script = "timeout -k 2 \"$1\" curl -sS --compressed --connect-timeout 20 --max-time 90 --retry 1 --max-filesize \"$2\" -A \"$3\" " +
+    "-w '\\n" + TW_NAMES_MARKER + " %{http_code}\\n' \"$5\" \"$6\" \"$7\" | head -c \"$4\""
+  var args = [String(TW_NAMES_BATCH_SECONDS), String(TW_NAMES_MAX_BYTES), String(userAgent || "omarchy-stock-hq"), String(TW_NAMES_MAX_BYTES + 1)]
+  for (var i = 0; i < TW_NAME_SOURCES.length; i++) args.push(TW_NAME_SOURCES[i].url)
+  return ["sh", "-c", script, "sh"].concat(args)
+}
+
+// curl output -> { id: names } for each source that answered 200 with a
+// parseable list. A missing marker (cut off, timed out) means that source
+// failed; it keeps its previous names.
+function parseTwNamesOutput(text) {
+  var raw = String(text || "")
+  var out = {}
+  if (raw.length > TW_NAMES_MAX_BYTES) return out
+  var re = new RegExp("\\n" + TW_NAMES_MARKER + " (\\d{3})\\n", "g")
+  var start = 0
+  var index = 0
+  var m
+  while ((m = re.exec(raw)) !== null && index < TW_NAME_SOURCES.length) {
+    var body = raw.slice(start, m.index)
+    var src = TW_NAME_SOURCES[index]
+    if (m[1] === "200") {
+      var names = parseTwNameList(body, src.code, src.name)
+      if (names && Object.keys(names).length > 0) out[src.id] = names
+    }
+    start = re.lastIndex
+    index++
+  }
+  return out
+}
+
+// Fold a fetch into the cache; `changed` is false when nothing parsed, so a
+// failed run never overwrites good names.
+function mergeTwNameFetch(cache, text, now) {
+  var fetched = parseTwNamesOutput(text)
+  var next = { version: 1, sources: {} }
+  var old = (cache && cache.sources) || {}
+  for (var id in old) next.sources[id] = old[id]
+  var changed = false
+  for (var key in fetched) {
+    next.sources[key] = { at: now, names: fetched[key] }
+    changed = true
+  }
+  return { cache: next, changed: changed }
+}
+
+// { TW: { code: name }, TWO: { code: name } }; TPEx main board wins over 興櫃.
+function twNameLookup(cache) {
+  var out = { TW: {}, TWO: {} }
+  var sources = (cache && cache.sources) || {}
+  for (var i = TW_NAME_SOURCES.length - 1; i >= 0; i--) {
+    var src = TW_NAME_SOURCES[i]
+    var names = sources[src.id] && sources[src.id].names
+    if (!names) continue
+    for (var code in names) out[src.suffix][code] = names[code]
+  }
+  return out
+}
+
+// The name a view draws for a quote: the exchange's short name for a
+// .TW/.TWO code in a zh-TW UI, else Yahoo's name. Never written back.
+function displayName(quote, language, lookup) {
+  var yahoo = quote && quote.name !== undefined && quote.name !== null ? String(quote.name) : ""
+  if (language !== "zh-TW" || !quote || !lookup) return yahoo
+  var listed = twListedCode(quote.symbol)
+  if (!listed) return yahoo
+  var table = lookup[listed.suffix] || {}
+  return Object.prototype.hasOwnProperty.call(table, listed.code) ? table[listed.code] : yahoo
+}
+
 // ---- stock-hq-app (desktop companion) launch.
 var APP_URL_PREFIX = "stockhq://symbol/"
 
@@ -3027,6 +3185,20 @@ if (typeof module !== "undefined") {
     parseCatalog: parseCatalog,
     catalogText: catalogText,
     formatArgs: formatArgs,
+    TW_NAME_SOURCES: TW_NAME_SOURCES,
+    TW_NAMES_TTL_MS: TW_NAMES_TTL_MS,
+    TW_NAMES_RETRY_MS: TW_NAMES_RETRY_MS,
+    TW_NAMES_MARKER: TW_NAMES_MARKER,
+    twListedCode: twListedCode,
+    parseTwNameList: parseTwNameList,
+    parseTwNameCache: parseTwNameCache,
+    twNamesStale: twNamesStale,
+    twNamesShouldFetch: twNamesShouldFetch,
+    twNamesCommand: twNamesCommand,
+    parseTwNamesOutput: parseTwNamesOutput,
+    mergeTwNameFetch: mergeTwNameFetch,
+    twNameLookup: twNameLookup,
+    displayName: displayName,
     UI_TEXT: UI_TEXT,
     uiText: uiText,
     uiMessage: uiMessage,
