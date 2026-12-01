@@ -1,5 +1,6 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
+const { execFileSync } = require("child_process")
 const Model = require("../Model.js")
 
 const forbidden = /yolo|dangerously|skip-permissions|auto-approve|full-auto|always-approve|approve-for-me/i
@@ -7,15 +8,46 @@ const forbidden = /yolo|dangerously|skip-permissions|auto-approve|full-auto|alwa
 test("provider mapping uses the approved argv and no auto-approve flags", () => {
   assert.deepEqual(Model.providerTakeCommand("claude"), Model.DEFAULT_AGENT_COMMAND)
   assert.deepEqual(Model.providerScreenerCommand("claude"), Model.SCREENER_DEFAULT_COMMAND)
-  assert.deepEqual(Model.providerTakeCommand("codex"), ["codex", "exec", "--search", "-"])
+  assert.ok(Model.SCREENER_DEFAULT_COMMAND.includes("--restricted"))
+  assert.ok(Model.SCREENER_DEFAULT_COMMAND.includes("--strict-mcp-config"))
+  assert.ok(Model.SCREENER_DEFAULT_COMMAND.includes("--tools=WebSearch,WebFetch,Write"))
+  assert.deepEqual(Model.providerTakeCommand("codex"),
+    ["codex", "--search", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "-"])
   assert.deepEqual(Model.providerScreenerCommand("codex"),
-    ["codex", "exec", "--sandbox", "workspace-write", "--search", "-"])
+    ["codex", "--search", "exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-"])
   for (const id of Model.AGENT_PROVIDER_IDS) {
     for (const argv of [Model.providerTakeArgv(id), Model.providerScreenerArgv(id)]) {
       assert.equal(argv[0], id, "PATH binary is the provider id")
       assert.doesNotMatch(argv.join(" "), forbidden)
       assert.ok(!argv.includes("--model"))
     }
+  }
+})
+
+test("agent probe commands return exit 127 cleanly when omarchy-default-agent is absent", () => {
+  const emptyPathEnv = { ...process.env, PATH: "/usr/bin:/bin" }
+  const missingInstalled = Model.agentInstalledProbeCommand("claude")
+  let status = 0
+  try {
+    execFileSync(missingInstalled[0], missingInstalled.slice(1), {
+      env: { ...process.env, PATH: "/nonexistent-omarchy-probe-dir:/usr/bin:/bin" },
+      stdio: "pipe"
+    })
+  } catch (e) {
+    status = e.status
+  }
+  // Only assert 127 when omarchy-default-agent is not in /usr/bin:/bin.
+  let presentInUsrBin = false
+  try {
+    execFileSync("sh", ["-c", "command -v omarchy-default-agent >/dev/null 2>&1"], { env: emptyPathEnv })
+    presentInUsrBin = true
+  } catch (e) {}
+  if (!presentInUsrBin) {
+    assert.equal(status, 127)
+    const defCmd = Model.agentDefaultProbeCommand()
+    const raw = execFileSync(defCmd[0], defCmd.slice(1), { env: emptyPathEnv, encoding: "utf8" })
+    const parsed = Model.parseCommandResult(raw)
+    assert.equal(parsed.code, 127)
   }
 })
 

@@ -236,6 +236,9 @@ test("on-screen errors translate; stored English text is left as-is", () => {
   assert.equal(Model.localizeText("gh exited with 4", z), "gh 結束，代碼 4")
   assert.equal(Model.localizeText("could not read watchlist.json (exit 3) — work folder kept: /tmp/w", z),
     "無法讀取 watchlist.json（結束代碼 3） — 已保留工作資料夾：/tmp/w")
+  assert.equal(Model.localizeText("watchlist.json is not a regular file (symlinks are refused) — work folder kept: /tmp/w", z),
+    "watchlist.json 不是一般檔案（拒絕符號連結） — 已保留工作資料夾：/tmp/w")
+  assert.equal(Model.localizeText("Agent timed out", z), "AI 工具執行逾時")
   assert.equal(Model.localizeText("Already 10 lists: delete one first", z), "已有 10 個清單：請先刪除一個")
   // Unknown text (curl, gh, Yahoo details) passes through untouched.
   assert.equal(Model.localizeText("Could not resolve host: query1.finance.yahoo.com", z), "Could not resolve host: query1.finance.yahoo.com")
@@ -251,6 +254,8 @@ test("agent preset chip labels translate; prompts and custom names do not", () =
   assert.deepEqual(Model.DEFAULT_AGENT_PROMPTS.map((p) => Model.agentPresetLabel(p.name, z)), ["快速觀點", "技術面", "新聞與催化劑"])
   assert.deepEqual(Model.DEFAULT_AGENT_PROMPTS.map((p) => Model.agentPresetLabel(p.name, tFor("en"))), Model.DEFAULT_AGENT_PROMPTS.map((p) => p.name))
   assert.equal(Model.agentPresetLabel("My own preset", z), "My own preset")
+  assert.equal(Model.agentPresetLabel("toString", z), "toString")
+  assert.equal(Model.agentPresetLabel("constructor", z), "constructor")
   assert.equal(Model.agentPresetLabel("Custom", z), "自訂")
   assert.match(Model.DEFAULT_AGENT_PROMPTS[0].prompt, /^You are an equity research assistant\./)
 })
@@ -274,11 +279,15 @@ test("views route text through the reactive panel tr(); no hardcoded zh in QML",
   const panel = fs.readFileSync(path.join(root, "Panel.qml"), "utf8")
   assert.match(panel, /function tr\(key, fallback, args\) \{\s*var _ = root\.i18nEpoch/)
   assert.match(panel, /function formatDate\(date, kind\) \{\s*var _ = root\.i18nEpoch/)
-  for (const file of ["QuoteTable.qml", "DetailView.qml", "ScreenerView.qml"]) {
+  assert.match(panel, /"--title", root\.tr\("settings\.exportDialogTitle"/)
+  assert.match(panel, /"--title", root\.tr\("settings\.importDialogTitle"/)
+  for (const file of ["QuoteTable.qml", "DetailView.qml", "ScreenerView.qml", "SettingsView.qml"]) {
     const src = fs.readFileSync(path.join(root, file), "utf8")
     assert.match(src, /stocks\.tr\(key, fallback, args\)/, file)
     assert.doesNotMatch(src, /Qt\.format(Date)?Time\([^)]*"(ddd|d MMM)/, file)
   }
+  const settings = fs.readFileSync(path.join(root, "SettingsView.qml"), "utf8")
+  assert.doesNotMatch(settings, /\bStrings\s*\{/)
   const detail = fs.readFileSync(path.join(root, "DetailView.qml"), "utf8")
   assert.doesNotMatch(detail, /在 App 開啟/)
   assert.match(detail, /detail\.t\("detail\.openApp", "Open in app ↗  \(o\)"\)/)

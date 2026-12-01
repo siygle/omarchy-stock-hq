@@ -187,12 +187,12 @@ omarchy bar set io.github.siygle.stock-hq agentPrompts '[{"name":"繁中快評",
 
 **AI 怎麼跑。** 外掛在 `~/.local/share/omarchy-stock-hq/screener/<工作ID>/`（`0700`）建一個新的工作資料夾，`cd` 進去執行 AI 工具，把說明與主題從 stdin 傳過去（也存成該資料夾的 `instructions.md`），**不放在命令列參數上**。AI 必須把結果寫成該資料夾裡的 `watchlist.json`（有勾報告時再加 `report.md`）；它印到 stdout 的內容只當進度日誌，以純文字顯示。
 
-**用哪個工具。** 和 AI 快評共用設定頁的 `Agent` 選擇。`Claude` 會加上 `Write`（`["claude","-p","--allowedTools=WebSearch,WebFetch,Write"]`），因為它需要在工作資料夾寫檔（Claude Code 只能寫它啟動的資料夾）。`Codex` 使用 `["codex","exec","--sandbox","workspace-write","--search","-"]`（`-` 表示提問走 stdin；`--search` 是即時網頁搜尋；工作資料夾寫檔靠 `workspace-write`，不再使用已移除的 `--full-auto`）。其他工具請在設定頁選 `Custom`，確認它能上網查資料、也能在目前資料夾寫檔，必要時另設 `screenerCommand`：
+**用哪個工具。** 和 AI 快評共用設定頁的 `Agent` 選擇。`Claude` 使用受限模式（`["claude","-p","--restricted","--strict-mcp-config","--tools=WebSearch,WebFetch,Write","--allowedTools=WebSearch,WebFetch,Write"]`）：`--restricted` 將檔案寫入限制在私人工作資料夾內並忽略使用者／專案設定、`--strict-mcp-config` 不載入使用者 MCP server、`--tools` 只開放網頁查詢與寫檔。`Codex` 使用 `["codex","--search","exec","--sandbox","workspace-write","--skip-git-repo-check","-"]`（`-` 表示提問走 stdin；`--search` 開啟即時網頁搜尋；工作資料夾寫檔靠 `workspace-write`，不再使用已移除的 `--full-auto`）。其他工具請在設定頁選 `Custom`，確認它能上網查資料、也能在目前資料夾寫檔，必要時另設 `screenerCommand`：
 
 ```sh
 # 自訂工具時，可單獨指定依 Prompt 產生清單用的命令
 omarchy bar set io.github.siygle.stock-hq agentProvider custom
-omarchy bar set io.github.siygle.stock-hq screenerCommand '["codex","exec","--sandbox","workspace-write","--search","-"]' --json
+omarchy bar set io.github.siygle.stock-hq screenerCommand '["codex","--search","exec","--sandbox","workspace-write","--skip-git-repo-check","-"]' --json
 # 預設檔數上限
 omarchy bar set io.github.siygle.stock-hq screenerMaxItems 30
 ```

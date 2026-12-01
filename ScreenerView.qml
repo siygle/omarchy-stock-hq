@@ -395,7 +395,7 @@ Column {
               font.family: page.stocks.fontFamily
               font.pixelSize: page.stocks.fonts.bodySmall
               elide: Text.ElideRight
-              width: Math.min(implicitWidth, rowsColumn.width - Style.space(420))
+              width: Math.max(0, Math.min(implicitWidth, rowsColumn.width - Style.space(420)))
             }
             Text {
               anchors.verticalCenter: parent.verticalCenter

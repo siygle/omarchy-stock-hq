@@ -313,6 +313,7 @@ var TW_NAMES_TTL_MS = 24 * 60 * 60 * 1000
 var TW_NAMES_RETRY_MS = 60 * 60 * 1000
 var TW_NAMES_MAX_BYTES = 6 * 1024 * 1024
 var TW_NAMES_MAX_ENTRIES = 5000
+var TW_NAMES_MAX_ROWS = 20000
 var TW_NAMES_MAX_NAME_LENGTH = 40
 var TW_NAMES_BATCH_SECONDS = 150
 var TW_NAMES_MARKER = "@@stock-hq-tw-names"
@@ -324,19 +325,20 @@ function twListedCode(symbol) {
 }
 
 // One exchange list -> { code: name }, exact codes only. Names are kept as
-// the exchange serves them (trimmed, bounded, no control characters).
+// the exchange serves them (trimmed, bounded, no control or bidi characters).
 function parseTwNameList(raw, codeField, nameField) {
   var list
   try { list = typeof raw === "string" ? JSON.parse(raw) : raw } catch (e) { return null }
   if (!Array.isArray(list)) return null
   var out = {}
   var n = 0
-  for (var i = 0; i < list.length && n < TW_NAMES_MAX_ENTRIES; i++) {
+  var cap = Math.min(list.length, TW_NAMES_MAX_ROWS)
+  for (var i = 0; i < cap && n < TW_NAMES_MAX_ENTRIES; i++) {
     var row = list[i]
     if (!row || typeof row !== "object") continue
     var code = typeof row[codeField] === "string" ? row[codeField].trim().toUpperCase() : ""
     var name = typeof row[nameField] === "string" ? row[nameField].trim() : ""
-    if (!/^[0-9A-Z]{4,6}$/.test(code) || name === "" || /[\u0000-\u001f\u007f]/.test(name)) continue
+    if (!/^[0-9A-Z]{4,6}$/.test(code) || name === "" || /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(name)) continue
     if (Object.prototype.hasOwnProperty.call(out, code)) continue
     out[code] = name.slice(0, TW_NAMES_MAX_NAME_LENGTH)
     n++
@@ -346,15 +348,23 @@ function parseTwNameList(raw, codeField, nameField) {
 
 // Cache file: { version: 1, sources: { twse: { at, names }, ... } }.
 function parseTwNameCache(raw) {
-  var parsed = null
-  try { parsed = JSON.parse(String(raw || "")) } catch (e) { parsed = null }
   var out = { version: 1, sources: {} }
+  var text = String(raw || "")
+  if (responseTooLarge(text, TW_NAMES_MAX_BYTES)) return out
+  var parsed = null
+  try { parsed = JSON.parse(text) } catch (e) { parsed = null }
   if (!parsed || parsed.version !== 1 || !parsed.sources || typeof parsed.sources !== "object") return out
   for (var i = 0; i < TW_NAME_SOURCES.length; i++) {
     var id = TW_NAME_SOURCES[i].id
     var src = parsed.sources[id]
     if (!src || typeof src !== "object" || typeof src.at !== "number") continue
-    var names = parseTwNameList(Object.keys(src.names || {}).map(function (code) { return { c: code, n: src.names[code] } }), "c", "n")
+    var rawNames = src.names && typeof src.names === "object" && !Array.isArray(src.names) ? src.names : null
+    if (!rawNames) continue
+    var keys = Object.keys(rawNames)
+    var rows = []
+    var keyCap = Math.min(keys.length, TW_NAMES_MAX_ROWS)
+    for (var k = 0; k < keyCap; k++) rows.push({ c: keys[k], n: rawNames[keys[k]] })
+    var names = parseTwNameList(rows, "c", "n")
     if (names) out.sources[id] = { at: src.at, names: names }
   }
   return out
@@ -397,7 +407,7 @@ function twNamesCommand(userAgent) {
 function parseTwNamesOutput(text) {
   var raw = String(text || "")
   var out = {}
-  if (raw.length > TW_NAMES_MAX_BYTES) return out
+  if (responseTooLarge(raw, TW_NAMES_MAX_BYTES)) return out
   var re = new RegExp("\\n" + TW_NAMES_MARKER + " (\\d{3})\\n", "g")
   var start = 0
   var index = 0
@@ -1156,7 +1166,7 @@ function parseCatalog(raw) {
 }
 
 function catalogValue(catalog, key) {
-  if (!catalog) return undefined
+  if (!catalog || !Object.prototype.hasOwnProperty.call(catalog, key)) return undefined
   var value = catalog[key]
   if (value && typeof value === "object") value = value.other
   if (typeof value === "string" && value.length > 0) return value
@@ -1214,8 +1224,8 @@ function settingsMessage(kind, args) {
 function formatSettingsMessage(message, t) {
   if (!message || !message.kind) return ""
   if (message.kind === "themeNamed") return String((message.args && message.args[0]) || "")
+  if (!Object.prototype.hasOwnProperty.call(SETTINGS_MESSAGES, message.kind)) return ""
   var spec = SETTINGS_MESSAGES[message.kind]
-  if (!spec) return ""
   var tr = typeof t === "function" ? t : function (key, fallback) { return fallback !== undefined ? fallback : key }
   var args = (message.args || []).slice()
   if (message.kind === "agentUnavailable" && args[1] === "custom") args[1] = tr("settings.custom", "Custom")
@@ -1254,8 +1264,10 @@ var UI_TEXT = {
   "error.gistOverLimit": "Gist file is over the watchlist limits",
   "error.workFolder": "Could not create the private work folder",
   "error.agentExited": "Agent exited with code %1",
+  "error.agentTimedOut": "Agent timed out",
   "error.agentNotFound": "Agent command not found: %1. Set agentCommand or screenerCommand (see README).",
   "error.agentNoResult": "the agent did not write %1",
+  "error.agentNotRegularFile": "%1 is not a regular file (symlinks are refused)",
   "error.agentReadFailed": "could not read %1 (exit %2)",
   "error.workFolderKept": "%1 — work folder kept: %2",
   "error.resultRejected": "Result rejected: %1",
@@ -1318,8 +1330,10 @@ var DISPLAY_TEXT_PATTERNS = [
   { re: /^Gist file is over the watchlist limits$/, key: "error.gistOverLimit" },
   { re: /^Could not create the private work folder$/, key: "error.workFolder" },
   { re: /^Agent exited with code (-?\d+)$/, key: "error.agentExited" },
+  { re: /^Agent timed out$/, key: "error.agentTimedOut" },
   { re: /^Agent command not found: (.*)\. Set agentCommand or screenerCommand \(see README\)\.$/, key: "error.agentNotFound" },
   { re: /^the agent did not write (\S+)$/, key: "error.agentNoResult" },
+  { re: /^(\S+) is not a regular file \(symlinks are refused\)$/, key: "error.agentNotRegularFile" },
   { re: /^could not read (\S+) \(exit (-?\d+)\)$/, key: "error.agentReadFailed" },
   { re: /^([\s\S]*) — work folder kept: ([\s\S]*)$/, key: "error.workFolderKept", nested: [0] },
   { re: /^Result rejected: ([\s\S]*)$/, key: "error.resultRejected" },
@@ -1371,8 +1385,8 @@ var AGENT_PRESET_LABEL_KEYS = {
 
 function agentPresetLabel(name, t) {
   var s = String(name === null || name === undefined ? "" : name)
+  if (!Object.prototype.hasOwnProperty.call(AGENT_PRESET_LABEL_KEYS, s)) return s
   var key = AGENT_PRESET_LABEL_KEYS[s]
-  if (!key) return s
   return formatMessage(uiMessage(key), t)
 }
 
@@ -2230,6 +2244,8 @@ var SCREENER_DEFAULT_MAX_ITEMS = 20
 // for stocks only and mark ETFs "unsupported" in the preview.
 var SCREENER_ALLOW_ETF = true
 var MAX_SCREENER_JSON_BYTES = MAX_DEFINITION_BYTES  // 256 KB
+var MAX_SCREENER_RAW_ITEMS = 1000
+var MAX_SCREENER_RAW_SOURCES = 32
 var MAX_SCREENER_REPORT_BYTES = 1024 * 1024
 var MAX_SCREENER_PROMPT_LENGTH = 2000
 var MAX_SCREENER_ITEM_NAME_LENGTH = 128
@@ -2238,13 +2254,19 @@ var MAX_SCREENER_SOURCES = 5
 var MAX_SCREENER_SOURCE_LENGTH = 2048
 var MAX_SCREENER_LOG_LINES = 200
 var MAX_SCREENER_LOG_LINE_LENGTH = 400
+var SCREENER_TIMEOUT_SECONDS = 600
 var SCREENER_RESULT_FILE = "watchlist.json"
 var SCREENER_REPORT_FILE = "report.md"
 var SCREENER_INSTRUCTIONS_FILE = "instructions.md"
-// The default agent command only allows web tools; the screener also needs
-// to write its two result files. Claude Code limits writes to the folder it
-// was started in, which is the private work folder.
-var SCREENER_DEFAULT_COMMAND = ["claude", "-p", "--allowedTools=WebSearch,WebFetch,Write"]
+// The screener fetches untrusted web pages and writes result files, so Claude
+// runs in restricted mode: `--restricted` confines file writes to the private
+// work folder and ignores user/project settings, `--strict-mcp-config` drops
+// user MCP servers, and `--tools` exposes only WebSearch, WebFetch and Write
+// (no Read, Bash or Edit).
+var SCREENER_DEFAULT_COMMAND = [
+  "claude", "-p", "--restricted", "--strict-mcp-config",
+  "--tools=WebSearch,WebFetch,Write", "--allowedTools=WebSearch,WebFetch,Write"
+]
 // What a `--q={prompt}`-style argument gets instead of the user's text: the
 // prompt itself never reaches argv.
 var SCREENER_ARGV_PROMPT = "Read instructions.md in the current directory and follow it exactly."
@@ -2289,8 +2311,20 @@ function screenerAgentCommand(agentCommandSetting, screenerCommandSetting) {
 
 var AGENT_PROVIDER_IDS = ["claude", "codex"]
 
-var CODEX_TAKE_COMMAND = ["codex", "exec", "--search", "-"]
-var CODEX_SCREENER_COMMAND = ["codex", "exec", "--sandbox", "workspace-write", "--search", "-"]
+var CODEX_TAKE_COMMAND = ["codex", "--search", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "-"]
+var CODEX_SCREENER_COMMAND = ["codex", "--search", "exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-"]
+
+// Probe commands run through `sh -c` so a missing `omarchy-default-agent`
+// reliably exits 127 (QProcess::FailedToStart does not emit 127) and stdout
+// arrives atomically with the exit code via parseCommandResult.
+function agentInstalledProbeCommand(id) {
+  return ["sh", "-c", "command -v omarchy-default-agent >/dev/null 2>&1 || exit 127; exec omarchy-default-agent --installed \"$1\"",
+    "sh", String(id || "")]
+}
+
+function agentDefaultProbeCommand() {
+  return ghCommand("command -v omarchy-default-agent >/dev/null 2>&1 || exit 127; omarchy-default-agent", [], 256)
+}
 
 function normalizeAgentProvider(value) {
   var s = trimString(value).toLowerCase()
@@ -2572,24 +2606,31 @@ function screenerInstructions(opts) {
 
 // Start command -> { command, stdin }. In one sh: create the private folder
 // (0700, must be new), write instructions.md from stdin (exactly $2 bytes),
-// check the agent exists (exit 127 otherwise), then `exec` the agent with
-// that file on stdin, under the user's own umask, so cancelling stops it.
-// argv carries only the folder, the byte count and the agent's own fixed
-// arguments.
+// check the agent exists (exit 127 otherwise), then run the agent under an
+// independent `timeout` supervisor with that file on stdin, under the user's
+// own umask. A SIGTERM (`running = false` / Cancel) is trapped and forwarded
+// to the monitor so the agent and its children stop at once; a direct SIGKILL
+// (panel unload) leaves the monitor alive to enforce the deadline.
+// argv carries only the folder, byte count, timeout and the agent's fixed args.
 var SCREENER_START_SCRIPT = "mask=$(umask); umask 077\n" +
-  "dir=$1; n=$2; shift 2\n" +
+  "dir=$1; n=$2; limit=$3; shift 3\n" +
   "parent=${dir%/*}\n" +
   "mkdir -p -- \"$parent\" && chmod 700 -- \"$parent\" || exit 125\n" +
   "mkdir -- \"$dir\" && chmod 700 -- \"$dir\" && cd -P -- \"$dir\" || exit 125\n" +
   "head -c \"$n\" > " + SCREENER_INSTRUCTIONS_FILE + " || exit 125\n" +
   "command -v -- \"$1\" >/dev/null 2>&1 || { echo \"agent command not found: $1\"; exit 127; }\n" +
   "umask \"$mask\"\n" +
-  "exec \"$@\" < " + SCREENER_INSTRUCTIONS_FILE + " 2>&1"
+  "timeout -k 5 \"$limit\" \"$@\" < " + SCREENER_INSTRUCTIONS_FILE + " 2>&1 &\n" +
+  "monitor=$!\n" +
+  "trap 'kill -TERM \"$monitor\" 2>/dev/null; wait \"$monitor\"; exit 143' TERM HUP INT\n" +
+  "wait \"$monitor\""
 
-function screenerStartCommand(command, instructions, dir) {
+function screenerStartCommand(command, instructions, dir, timeoutSeconds) {
   var text = String(instructions)
+  var limit = typeof timeoutSeconds === "number" && isFinite(timeoutSeconds) && timeoutSeconds > 0
+    ? Math.floor(timeoutSeconds) : SCREENER_TIMEOUT_SECONDS
   return {
-    command: ["sh", "-c", SCREENER_START_SCRIPT, "sh", String(dir), String(utf8Length(text))].concat(screenerArgv(command)),
+    command: ["sh", "-c", SCREENER_START_SCRIPT, "sh", String(dir), String(utf8Length(text)), String(limit)].concat(screenerArgv(command)),
     stdin: text
   }
 }
@@ -2608,18 +2649,6 @@ function screenerReadError(code) {
   return "could not read " + SCREENER_RESULT_FILE + " (exit " + code + ")"
 }
 
-// Strings from the agent: plain text, control and bidi-override characters
-// removed, newlines folded, capped.
-function screenerText(value, max) {
-  if (value === undefined || value === null) return ""
-  if (typeof value === "number" && isFinite(value)) value = String(value)
-  if (typeof value !== "string") return null
-  var s = value.replace(/[\r\n\t\u2028\u2029]+/g, " ")
-    .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "")
-  s = trimString(s.replace(/\s{2,}/g, " "))
-  return s.length > max ? s.slice(0, max) : s
-}
-
 // ---- Symbols and markets allowed by the contract (§3). Market -> Yahoo
 //      suffix and the symbol pattern after normalization.
 var SCREENER_MARKETS = {
@@ -2627,7 +2656,7 @@ var SCREENER_MARKETS = {
   "TW":  { suffix: ".TW",  pattern: /^[0-9]{4,6}[A-Z]?\.TW$/ },
   "TWO": { suffix: ".TWO", pattern: /^[0-9]{4,6}[A-Z]?\.TWO$/ },
   "HK":  { suffix: ".HK",  pattern: /^[0-9]{4}\.HK$/ },
-  "JP":  { suffix: ".T",   pattern: /^[0-9]{4}\.T$/ },
+  "JP":  { suffix: ".T",   pattern: /^[0-9][0-9A-Z]{3}\.T$/ },
   "KR":  { suffix: ".KS",  pattern: /^[0-9]{6}\.KS$/ },
   "KQ":  { suffix: ".KQ",  pattern: /^[0-9]{6}\.KQ$/ },
   "SS":  { suffix: ".SS",  pattern: /^[0-9]{6}\.SS$/ },
@@ -2775,6 +2804,7 @@ function parseScreenerResult(text, limit) {
   if (!("version" in data) || !("name" in data) || !("items" in data)) return reject("result needs version, name and items")
   if (data.version !== 1) return reject("result version must be 1")
   if (!Array.isArray(data.items)) return reject("result items must be an array")
+  if (data.items.length > MAX_SCREENER_RAW_ITEMS) return reject("result has too many items")
   var listName = screenerText(data.name, MAX_WATCHLIST_NAME_LENGTH)
   if (listName === null) return reject("result name must be text")
 
@@ -2797,7 +2827,8 @@ function parseScreenerResult(text, limit) {
     if (!Array.isArray(item.sources)) { addWarning(warnings, "dropped_item_no_sources"); continue }
     var sources = []
     var insecure = 0
-    for (var j = 0; j < item.sources.length; j++) {
+    var sourceCap = Math.min(item.sources.length, MAX_SCREENER_RAW_SOURCES)
+    for (var j = 0; j < sourceCap; j++) {
       var url = sanitizeSourceUrl(item.sources[j])
       if (url === "") { if (typeof item.sources[j] === "string" && /^http:/i.test(trimString(item.sources[j]))) insecure++; continue }
       if (sources.indexOf(url) === -1 && sources.length < MAX_SCREENER_SOURCES) sources.push(url)
@@ -2863,11 +2894,11 @@ function screenerListName(given, prompt, existing, date) {
   var taken = {}
   var list = boundedList(existing, MAX_WATCHLISTS * 4) || []
   for (var i = 0; i < list.length; i++) taken[String(list[i])] = true
-  if (!taken[base]) return base
+  if (!Object.prototype.hasOwnProperty.call(taken, base)) return base
   for (var n = 2; n < 1000; n++) {
     var suffix = " (" + n + ")"
     var candidate = base.slice(0, MAX_WATCHLIST_NAME_LENGTH - suffix.length) + suffix
-    if (!taken[candidate]) return candidate
+    if (!Object.prototype.hasOwnProperty.call(taken, candidate)) return candidate
   }
   return base.slice(0, MAX_WATCHLIST_NAME_LENGTH - 16) + " " + stampFor(date)
 }
@@ -2995,8 +3026,18 @@ var SCREENER_SAVE_SCRIPT = "umask 077\n" +
   "  r=$work/" + SCREENER_REPORT_FILE + "\n" +
   "  if [ -L \"$r\" ] || { [ -e \"$r\" ] && [ ! -f \"$r\" ]; }; then echo \"report refused\"\n" +
   "  elif [ ! -e \"$r\" ]; then echo \"report missing\"\n" +
-  "  elif [ \"$(wc -c < \"$r\")\" -gt \"$max\" ]; then echo \"report too-large\"\n" +
-  "  else tmp=$(mktemp -- \"$reports/.$base.XXXXXX\") && head -c \"$max\" -- \"$r\" > \"$tmp\" && chmod 600 -- \"$tmp\" && mv -fT -- \"$tmp\" \"$reports/$base.md\" && echo \"report $reports/$base.md\" || { rm -f -- \"$tmp\"; echo \"report failed\"; }\n" +
+  "  else\n" +
+  "    tmp=$(mktemp -- \"$reports/.$base.XXXXXX\") || { echo \"report failed\"; tmp=\"\"; }\n" +
+  "    if [ -n \"$tmp\" ]; then\n" +
+  "      head -c \"$((max + 1))\" -- \"$r\" > \"$tmp\" || { rm -f -- \"$tmp\"; echo \"report failed\"; tmp=\"\"; }\n" +
+  "    fi\n" +
+  "    if [ -n \"$tmp\" ]; then\n" +
+  "      size=$(wc -c < \"$tmp\") || size=\"\"\n" +
+  "      if [ -z \"$size\" ] || [ \"$size\" -gt \"$max\" ]; then rm -f -- \"$tmp\"; echo \"report too-large\"\n" +
+  "      elif chmod 600 -- \"$tmp\" && mv -fT -- \"$tmp\" \"$reports/$base.md\"; then echo \"report $reports/$base.md\"\n" +
+  "      else rm -f -- \"$tmp\"; echo \"report failed\"\n" +
+  "      fi\n" +
+  "    fi\n" +
   "  fi\n" +
   "fi\n" +
   "case $work in */screener/*) rm -rf -- \"$work\" ;; esac\n" +
@@ -3030,6 +3071,7 @@ function parseScreenerSave(text) {
 function screenerExitError(exitCode, cancelled, command) {
   if (cancelled) return "Cancelled"
   if (exitCode === 0) return ""
+  if (exitCode === 124) return "Agent timed out"
   if (exitCode === 127) return "Agent command not found: " + String((command || [])[0] || "") + ". Set agentCommand or screenerCommand (see README)."
   if (exitCode === 125) return "Could not create the private work folder"
   return "Agent exited with code " + exitCode
@@ -3045,7 +3087,10 @@ if (typeof module !== "undefined") {
     screenerPageLive: screenerPageLive,
     SCREENER_HARD_LIMIT: SCREENER_HARD_LIMIT,
     MAX_SCREENER_JSON_BYTES: MAX_SCREENER_JSON_BYTES,
+    MAX_SCREENER_RAW_ITEMS: MAX_SCREENER_RAW_ITEMS,
+    MAX_SCREENER_RAW_SOURCES: MAX_SCREENER_RAW_SOURCES,
     MAX_SCREENER_REPORT_BYTES: MAX_SCREENER_REPORT_BYTES,
+    SCREENER_TIMEOUT_SECONDS: SCREENER_TIMEOUT_SECONDS,
     MAX_SCREENER_PROMPT_LENGTH: MAX_SCREENER_PROMPT_LENGTH,
     MAX_SCREENER_REASON_LENGTH: MAX_SCREENER_REASON_LENGTH,
     MAX_SCREENER_SOURCES: MAX_SCREENER_SOURCES,
@@ -3057,6 +3102,8 @@ if (typeof module !== "undefined") {
     AGENT_PROVIDER_IDS: AGENT_PROVIDER_IDS,
     CODEX_TAKE_COMMAND: CODEX_TAKE_COMMAND,
     CODEX_SCREENER_COMMAND: CODEX_SCREENER_COMMAND,
+    agentInstalledProbeCommand: agentInstalledProbeCommand,
+    agentDefaultProbeCommand: agentDefaultProbeCommand,
     normalizeAgentProvider: normalizeAgentProvider,
     agentProviderLabel: agentProviderLabel,
     providerTakeArgv: providerTakeArgv,
@@ -3188,6 +3235,8 @@ if (typeof module !== "undefined") {
     TW_NAME_SOURCES: TW_NAME_SOURCES,
     TW_NAMES_TTL_MS: TW_NAMES_TTL_MS,
     TW_NAMES_RETRY_MS: TW_NAMES_RETRY_MS,
+    TW_NAMES_MAX_BYTES: TW_NAMES_MAX_BYTES,
+    TW_NAMES_MAX_ROWS: TW_NAMES_MAX_ROWS,
     TW_NAMES_MARKER: TW_NAMES_MARKER,
     twListedCode: twListedCode,
     parseTwNameList: parseTwNameList,

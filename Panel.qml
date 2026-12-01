@@ -781,11 +781,11 @@ Panel {
   function runNextAgentProbe() {
     var ids = Model.AGENT_PROVIDER_IDS
     if (agentProbeIndex >= ids.length) {
-      defaultAgentProbe.command = ["omarchy-default-agent"]
+      defaultAgentProbe.command = Model.agentDefaultProbeCommand()
       defaultAgentProbe.running = true
       return
     }
-    installedProbe.command = ["omarchy-default-agent", "--installed", ids[agentProbeIndex]]
+    installedProbe.command = Model.agentInstalledProbeCommand(ids[agentProbeIndex])
     installedProbe.running = true
   }
 
@@ -807,13 +807,14 @@ Panel {
     runNextAgentProbe()
   }
 
-  function handleDefaultAgentProbe(exitCode, text) {
-    if (exitCode === 127) {
+  function handleDefaultAgentProbe(raw) {
+    var result = Model.parseCommandResult(raw)
+    if (result.code === 127 || result.code === -1) {
       systemDefaultAgent = ""
       finishAgentProbe("missing")
       return
     }
-    systemDefaultAgent = Model.normalizeDefaultAgentId(text)
+    systemDefaultAgent = Model.normalizeDefaultAgentId(result.output)
     finishAgentProbe("ready")
   }
 
@@ -855,7 +856,9 @@ Panel {
   // Only a report file this job saved under reports/ is opened.
   function openScreenerReport() {
     var path = screener.reportPath
-    var dir = screener.reportsDir + "/"
+    var base = screener.reportsDir
+    if (base === "") return
+    var dir = base + "/"
     if (path.indexOf(dir) !== 0 || path.indexOf("/..") !== -1 || !/\.md$/.test(path)) return
     if (root.bar && typeof root.bar.run === "function")
       root.bar.run("xdg-open " + Model.shellQuote(path))
@@ -1165,7 +1168,7 @@ Panel {
 
   Process {
     id: exportSelectProc
-    command: ["omarchy-file-select", "--title", (uiStrings.language, uiStrings.t("settings.exportDialogTitle", "Choose Stock HQ export folder")), "--directory"]
+    command: ["omarchy-file-select", "--title", root.tr("settings.exportDialogTitle", "Choose Stock HQ export folder"), "--directory"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.selectedExportPath = String(text || "").trim()
@@ -1178,7 +1181,7 @@ Panel {
 
   Process {
     id: importSelectProc
-    command: ["omarchy-file-select", "--title", (uiStrings.language, uiStrings.t("settings.importDialogTitle", "Import Stock HQ JSON")), "--extensions", "json"]
+    command: ["omarchy-file-select", "--title", root.tr("settings.importDialogTitle", "Import Stock HQ JSON"), "--extensions", "json"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.selectedImportPath = String(text || "").trim()
@@ -1262,15 +1265,12 @@ Panel {
     id: defaultAgentProbe
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root._defaultAgentProbeText = text
-    }
-    onExited: function(exitCode) {
-      var text = root._defaultAgentProbeText
-      root._defaultAgentProbeText = ""
-      Qt.callLater(function() { root.handleDefaultAgentProbe(exitCode, text) })
+      onStreamFinished: {
+        var out = text
+        Qt.callLater(function() { root.handleDefaultAgentProbe(out) })
+      }
     }
   }
-  property string _defaultAgentProbeText: ""
 
   GistSync {
     id: gist

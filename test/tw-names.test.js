@@ -139,3 +139,24 @@ test("panel wiring: separate cache file, views draw displayName, data keeps quot
   const bar = fs.readFileSync(path.join(root, "BarWidget.qml"), "utf8")
   assert.doesNotMatch(bar, /displayName/)
 })
+
+test("TW name parsers enforce UTF-8 byte cap, row cap, and bidi/C1 filtering", () => {
+  // 2.1M Traditional Chinese chars = ~2.1M UTF-16 units (< 6 MiB) but > 6 MiB UTF-8 bytes.
+  const cjkOver = "台".repeat(Math.floor(Model.TW_NAMES_MAX_BYTES / 3) + 10)
+  assert.ok(cjkOver.length < Model.TW_NAMES_MAX_BYTES)
+  assert.deepEqual(Model.parseTwNamesOutput(output([[twse, 200]]) + cjkOver), {})
+  assert.deepEqual(Model.parseTwNameCache(cjkOver).sources, {})
+
+  // Bidi override and C1 controls are rejected.
+  const bidi = JSON.stringify([
+    { Code: "2330", Name: "台\u202E積電" },
+    { Code: "2317", Name: "鴻\u0085海" },
+    { Code: "2454", Name: "聯發科" }
+  ])
+  assert.deepEqual(Model.parseTwNameList(bidi, "Code", "Name"), { "2454": "聯發科" })
+
+  // Raw row iteration cap stops before scanning past TW_NAMES_MAX_ROWS.
+  const huge = new Array(Model.TW_NAMES_MAX_ROWS + 5).fill({ Code: "BAD", Name: "" })
+  huge[Model.TW_NAMES_MAX_ROWS + 2] = { Code: "2330", Name: "台積電" }
+  assert.deepEqual(Model.parseTwNameList(huge, "Code", "Name"), {})
+})

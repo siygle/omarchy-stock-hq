@@ -629,6 +629,50 @@ test("confirming adds one list and never goes through importWatchlistsText", () 
   assert.ok(panel.indexOf("ScreenerJob {") > 0 && panel.indexOf("ScreenerJob {") < panel.indexOf("KeyboardPanel {"))
   assert.match(panel, /blocked: screenerJob\.agentRunning/)
   assert.match(panel, /busyElsewhere: agent\.running/)
+  assert.match(panel, /if \(base === ""\) return/)
   const runner = fs.readFileSync(path.join(root, "AgentRunner.qml"), "utf8")
   assert.match(runner, /agentProc\.running \|\| blocked\) return false/)
+})
+
+test("screenerStartCommand enforces timeout and stops hanging agents with exit 124", () => {
+  const data = tmpData()
+  try {
+    const work = Model.screenerWorkDir(data, Model.screenerJobId(new Date(), 0.77))
+    const spec = Model.screenerStartCommand(["sleep", "30"], "x", work, 1)
+    const res = run(spec)
+    assert.equal(res.status, 124)
+    assert.equal(Model.screenerExitError(res.status, false, ["claude"]), "Agent timed out")
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+test("parseScreenerResult caps raw item and source counts and supports post-2024 JP alphanumeric tickers", () => {
+  const tooMany = JSON.stringify({ version: 1, name: "Big", items: new Array(Model.MAX_SCREENER_RAW_ITEMS + 1).fill(0) })
+  const rejected = Model.parseScreenerResult(tooMany, 20)
+  assert.equal(rejected.ok, false)
+  assert.match(rejected.error, /too many items/)
+
+  const jp = Model.parseScreenerResult(JSON.stringify({
+    version: 1,
+    name: "Japan",
+    items: [
+      { symbol: "285A.T", market: "JP", name: "Kioxia", reason: "Post-2024 TSE alphanumeric code", sources: ["https://example.com/1"] },
+      { symbol: "ABCD.T", market: "JP", name: "Bad", reason: "Letters only", sources: ["https://example.com/2"] }
+    ]
+  }), 10)
+  assert.equal(jp.ok, true)
+  assert.deepEqual(jp.items.map((x) => x.symbol), ["285A.T"])
+  assert.equal(jp.warnings.dropped_invalid_symbol, 1)
+})
+
+test("screenerListName does not collide with Object.prototype keys", () => {
+  assert.equal(Model.screenerListName("toString", "", []), "toString")
+  assert.equal(Model.screenerListName("constructor", "", []), "constructor")
+  assert.equal(Model.screenerListName("toString", "", ["toString"]), "toString (2)")
+})
+
+test("Model.js defines screenerText once (no duplicate declaration)", () => {
+  const src = fs.readFileSync(path.join(root, "Model.js"), "utf8")
+  assert.equal((src.match(/function screenerText\(/g) || []).length, 1)
 })

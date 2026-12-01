@@ -12,17 +12,10 @@ Column {
 
   property var stocks: null
 
-  Strings {
-    id: uiStrings
-    uiLanguageSetting: page.stocks && page.stocks.uiLanguageSetting ? page.stocks.uiLanguageSetting : "system"
-  }
-
-  // Touching these makes every t() binding re-render on a language change.
-  readonly property string i18nEpoch: uiStrings.preference + ":" + uiStrings.language + ":" + uiStrings.systemLanguage + ":" + uiStrings.enText.length + ":" + uiStrings.zhTwText.length
-
-  function t(key, fallback) {
-    var _ = page.i18nEpoch
-    return uiStrings.t(key, fallback)
+  // Reuse Panel.qml's shared Strings instance via stocks.tr() so opening
+  // Settings never spawns duplicate FileView watchers or flashes English.
+  function t(key, fallback, args) {
+    return page.stocks && typeof page.stocks.tr === "function" ? page.stocks.tr(key, fallback, args) : Model.formatArgs(fallback, args || [])
   }
 
   // The page Loader destroys this item when the panel closes or another page
@@ -123,7 +116,7 @@ Column {
       font.family: page.stocks.fontFamily
       font.pixelSize: page.stocks.fonts.caption
       elide: Text.ElideRight
-      width: Math.min(implicitWidth, page.width - Style.space(160))
+      width: Math.max(0, Math.min(implicitWidth, page.width - Style.space(160)))
     }
   }
 
@@ -236,7 +229,6 @@ Column {
 
   Text {
     visible: {
-      var _ = page.i18nEpoch
       return Model.formatSettingsMessage(page.stocks.systemDefaultAgentMessage, page.t) !== ""
         || Model.formatSettingsMessage(page.stocks.agentProviderNoteMessage, page.t) !== ""
     }
@@ -245,7 +237,6 @@ Column {
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
     text: {
-      var _ = page.i18nEpoch
       var lines = []
       var caption = Model.formatSettingsMessage(page.stocks.systemDefaultAgentMessage, page.t)
       var note = Model.formatSettingsMessage(page.stocks.agentProviderNoteMessage, page.t)
@@ -323,7 +314,6 @@ Column {
     width: parent.width - Style.space(16)
     textFormat: Text.PlainText
     text: {
-      var _ = page.i18nEpoch
       var msg = Model.formatSettingsMessage(page.stocks.fileDialogState, page.t)
       return msg !== "" ? msg : page.stocks.watchlistsPath
     }
