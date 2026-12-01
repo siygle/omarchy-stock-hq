@@ -13,7 +13,9 @@
 - **個股快覽**：區間圖（SMA20、近期支撐／壓力）、技術面白話（趨勢、SMA20/50、RSI14、成交量）、完整數據，以及用你電腦上的 AI 工具產生快評。
 - 支援台股與其他亞洲市場（`2330.TW` 或 `TW:2330`）。報價與匯率來自 Yahoo Finance，**免 API 金鑰**，並會快取，重開 shell 後先顯示上次資料。
 - 自選股存在 JSON 檔，可匯入／匯出，也能用 GitHub gist 同步。
-- **依 Prompt 產生追蹤清單**：輸入一個研究主題（例如「台股 AI 伺服器散熱供應鏈」），讓你電腦上的 AI 工具研究後列出相關股票／ETF，預覽、勾選後**新增**成一個清單，不會動到既有清單。
+- **依 Prompt 產生追蹤清單**：輸入一個研究主題（例如「台股 AI 伺服器散熱供應鏈」），讓你電腦上的 AI 工具研究後列出相關股票／ETF，預覽、勾選後**新增**成一個清單，不會動到既有清單；可選配產出繁中研究報告。
+- **AI 工具切換（Claude / Codex / Custom）**：設定頁自動偵測本機已安裝的 Omarchy AI 工具，一鍵切換，不影響系統預設代理人。
+- **繁體中文／英文介面與台股中文簡稱**：跟隨 Omarchy 系統語系或於設定頁單獨切換；繁中介面下 `.TW` / `.TWO` 台股自動顯示 TWSE／TPEx 交易所中文簡稱（例如 `2330.TW` 台積電、`6488.TWO` 環球晶）。
 
 ![報價總表：每列一檔股票，含漲跌、日區間條、52 週位置與 1D 走勢](preview-table.png)
 
@@ -59,7 +61,7 @@ omarchy bar move io.github.siygle.stock-hq --section right
 
 ## 常用操作
 
-介面上的按鈕文字是英文，下表沿用畫面上的寫法。
+介面支援英文與繁體中文（可跟隨系統語系或在設定頁切換）；下表以英文介面文字對照說明。
 
 | 位置 | 操作 | 效果 |
 |---|---|---|
@@ -77,7 +79,7 @@ omarchy bar move io.github.siygle.stock-hq --section right
 | 總表 | 滑過一列，`✎` / `×` | 改寫或移除代號 |
 | 總表 | `USD ⇄`（或 `Native ⇄`） | 左鍵下一個幣別，右鍵上一個。`Native` 表示各用原幣別 |
 | 總表 | `⟳` | 立即更新報價 |
-| 總表 | `⚙` | 打開設定頁：跟隨 Omarchy 主題、字型、字級、AI 工具（`Claude` / `Codex` / `Custom`）、更新間隔，以及清單檔的 `Export` / `Import` / `Open JSON ↗`。`Esc` 或 `‹ List` 回到總表 |
+| 總表 | `⚙` | 打開設定頁：語言（`Follow system` / `English` / `繁體中文`）、跟隨 Omarchy 主題、字型、字級、AI 工具（`Claude` / `Codex` / `Custom`）、更新間隔，以及清單檔的 `Export` / `Import` / `Open JSON ↗`。`Esc` 或 `‹ List` 回到總表 |
 | 總表 | `Create sync gist` / `Sync` / `Open gist ↗` | 見 [Gist 同步](#gist-同步) |
 | 快覽 | `1D` `5D` `1M` `6M` `1Y` | 圖表區間（會記住）。技術面說明跟著這個區間 |
 | 快覽 | AI 預設 chips 或自訂提問 | 對這檔跑 AI 快評。一次只跑一檔，`Cancel` 可中止 |
@@ -185,7 +187,7 @@ omarchy bar set io.github.siygle.stock-hq agentPrompts '[{"name":"繁中快評",
 
 之後它就是一般清單，可改名、刪除、匯出、gist 同步（開了 gist 時，新增會推上去，和 `+ List` 一樣）。
 
-**AI 怎麼跑。** 外掛在 `~/.local/share/omarchy-stock-hq/screener/<工作ID>/`（`0700`）建一個新的工作資料夾，`cd` 進去執行 AI 工具，把說明與主題從 stdin 傳過去（也存成該資料夾的 `instructions.md`），**不放在命令列參數上**。AI 必須把結果寫成該資料夾裡的 `watchlist.json`（有勾報告時再加 `report.md`）；它印到 stdout 的內容只當進度日誌，以純文字顯示。
+**AI 怎麼跑。** 外掛在 `~/.local/share/omarchy-stock-hq/screener/<工作ID>/`（`0700`）建一個新的工作資料夾，`cd` 進去並以獨立 `timeout`（上限 600 秒）執行 AI 工具，把說明與主題從 stdin 傳過去（也存成該資料夾的 `instructions.md`），**不放在命令列參數上**。AI 必須把結果寫成該資料夾裡的 `watchlist.json`（有勾報告時再加 `report.md`）；它印到 stdout 的內容只當進度日誌，以純文字顯示。
 
 **用哪個工具。** 和 AI 快評共用設定頁的 `Agent` 選擇。`Claude` 使用受限模式（`["claude","-p","--restricted","--strict-mcp-config","--tools=WebSearch,WebFetch,Write","--allowedTools=WebSearch,WebFetch,Write"]`）：`--restricted` 將檔案寫入限制在私人工作資料夾內並忽略使用者／專案設定、`--strict-mcp-config` 不載入使用者 MCP server、`--tools` 只開放網頁查詢與寫檔。`Codex` 使用 `["codex","--search","exec","--sandbox","workspace-write","--skip-git-repo-check","-"]`（`-` 表示提問走 stdin；`--search` 開啟即時網頁搜尋；工作資料夾寫檔靠 `workspace-write`，不再使用已移除的 `--full-auto`）。其他工具請在設定頁選 `Custom`，確認它能上網查資料、也能在目前資料夾寫檔，必要時另設 `screenerCommand`：
 
@@ -204,15 +206,15 @@ omarchy bar set io.github.siygle.stock-hq screenerMaxItems 30
 - `watchlist.json` 超過 256 KB、不是合法 JSON（包括包在 Markdown 圍欄裡）、缺 `version` / `name` / `items` 或 `version` 不是 `1` 時，整份不用，並顯示原因；工作資料夾會留著方便檢查。
 - 其餘問題只丢掉該列並在預覽註明：代號不合規則、重複、沒有理由、沒有任何 `https` 來源、指數或加密貨幣、清單外的市場（例如 `.L`、`.AS`）。
 - 代號必須帶 Yahoo 後綴：上市 `2330.TW`、上櫃 `6488.TWO`、港股四碼 `0700.HK`、美股股別用連字號 `BRK-B`。只有 `market` 是 `TW` / `TWO` 的純數字代號會自動補後綴；其他沒有後綴的（美股除外）直接丢掉，因為 Yahoo 上的裸 `2330` 是另一家公司。
-- 允許的市場：`US` `TW` `TWO` `HK` `JP` `KR` `KQ` `SS` `SZ` `SG` `TH` `ID` `MY` `AU`。股票與 ETF 都可以。
+- 允許的市場：`US` `TW` `TWO` `HK` `JP`（含 2024 年後東證英數混合代號如 `285A.T`）`KR` `KQ` `SS` `SZ` `SG` `TH` `ID` `MY` `AU`。股票與 ETF 都可以。
 - 名稱、理由都當純文字（清單名 80 字、公司名 128 字、理由 500 字）。來源只收 `https`，會去掉帳密與像 token 的參數，最多 5 筆；外掛不會從預覽開啟這些連結。
 - 報告上限 1 MB，只會以檔案開啟，不在面板裡渲染。
 
 **存在哪裡。** 加入的清單和其他清單一樣只有名稱和代號。完整結果（理由、來源、原始主題、清洗註記）另存在 `~/.local/share/omarchy-stock-hq/reports/<YYYYMMDD-HHMMSS>-<6 碼隨機字元>-<ASCII 名稱>.json`（名稱只保留英數字並轉成小寫、以 `-` 相連，最多 40 字；中文等非拉丁字母的名稱一律變成 `watchlist`，例如 `20261201-093015-k3x9qa-watchlist.json`），有報告時同名 `.md`，都是 `0600`（資料夾 `0700`）。存好後工作資料夾會刪掉；結果被拒絕時則保留。關掉 shell 會中斷進行中的工作。
 
-### 設定頁語言
+### 介面語言與台股中文簡稱
 
-設定頁目前支援 English 與繁體中文（台灣）。預設是「依照系統語系」，跟隨 Omarchy 的 Setup > Region > Language（`~/.config/omarchy/language`）。也可以在設定頁選 `English` 或 `繁體中文`，只改這個外掛、不改系統語言。系統語系不是 `en` 或 `zh-TW` 時（包括 `zh-CN`）會退回英文，不會誤用繁中目錄。產品名稱（Claude、Codex、Omarchy、Stock HQ、JSON）不翻譯。清單、報價表欄位、個股頁（統計、技術分析、AI 工具）、依 Prompt 產生清單、Gist 狀態與畫面上的錯誤訊息也都跟著這個語言；日期（星期、月份）依介面語言顯示。不翻譯的內容：股票代號、價格與漲跌箭頭、你自己取的清單名稱、Yahoo 回傳的公司與交易所名稱、送給 AI 工具的提示詞與篩選系統提示詞，以及 watchlists.json、Gist、cache.json 裡存的內容（預設清單名稱如 `Main`、`List 2`、`Prompt list 2026-12-01` 照舊以英文存檔）。成交量單位維持 K/M/B，`1D`、`5D`、`52w` 等縮寫保留。
+外掛介面支援 English 與繁體中文（台灣）。預設是「依照系統語系」，跟隨 Omarchy 的 Setup > Region > Language（`~/.config/omarchy/language`）。也可以在設定頁選 `English` 或 `繁體中文`，只改這個外掛、不改系統語言。系統語系不是 `en` 或 `zh-TW` 時（包括 `zh-CN`）會退回英文，不會誤用繁中目錄。產品名稱（Claude、Codex、Omarchy、Stock HQ、JSON）不翻譯。設定頁、清單、報價表欄位、個股頁（統計、技術分析、AI 工具）、依 Prompt 產生清單、Gist 狀態與畫面上的錯誤訊息也都跟著這個語言；日期（星期、月份）依介面語言顯示。不翻譯的內容：股票代號、價格與漲跌箭頭、你自己取的清單名稱、Yahoo 回傳的公司與交易所名稱、送給 AI 工具的提示詞與篩選系統提示詞，以及 watchlists.json、Gist、cache.json 裡存的內容（預設清單名稱如 `Main`、`List 2`、`Prompt list 2026-12-01` 照舊以英文存檔）。成交量單位維持 K/M/B，`1D`、`5D`、`52w` 等縮寫保留。
 
 介面語言是繁體中文時（明確選擇，或依照系統語系解析為 `zh-TW`），`.TW` 與 `.TWO` 代號在報價表與個股頁顯示交易所的中文簡稱（例如 `2330.TW` 台積電、`6488.TWO` 環球晶），只影響顯示：資料裡的名稱、送給 AI 工具的 `{name}`、cache.json、watchlists.json 與 Gist 仍是 Yahoo 的英文名稱。名稱清單來自 TWSE OpenAPI（`exchangeReport/STOCK_DAY_ALL`，上市）與 TPEx OpenAPI（`tpex_mainboard_quotes` 上櫃、`tpex_esb_latest_statistics` 興櫃），存在 `~/.local/state/omarchy-stock-hq/tw-names.json`（0600），一天最多更新一次，失敗時每小時最多重試一次；查不到或下載失敗就顯示 Yahoo 名稱。其他市場與交易所名稱不翻譯。
 
@@ -313,7 +315,7 @@ qs log -p /usr/share/omarchy/shell --tail 100
 
 ## 致謝
 
-建立在 [@5d0tal1gat0r](https://github.com/5d0tal1gat0r) 的 [omarchy-stocks](https://github.com/5d0tal1gat0r/omarchy-stocks) 之上。跑馬燈、Yahoo Finance 的抓取與解析、匯率換算、圖表幾何、主題配色與測試都沿用自上游，謝謝。這個 fork 加上多清單與匯入／匯出、亞洲市場代號、報價快取、技術分析、報價總表、AI 快覽、gist 同步，以及只有裝了 stock-hq-app 才出現的開啟連結。
+建立在 [@5d0tal1gat0r](https://github.com/5d0tal1gat0r) 的 [omarchy-stocks](https://github.com/5d0tal1gat0r/omarchy-stocks) 之上。跑馬燈、Yahoo Finance 的抓取與解析、匯率換算、圖表幾何、主題配色與測試都沿用自上游，謝謝。這個 fork 加上多清單與匯入／匯出、亞洲市場代號、報價快取、技術分析、報價總表、AI 快覽與依 Prompt 產生清單、AI 工具切換（Claude / Codex / Custom）、繁體中文介面與台股交易所中文簡稱、gist 同步，以及只有裝了 stock-hq-app 才出現的開啟連結。
 
 ## 授權
 
