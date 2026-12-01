@@ -12,6 +12,19 @@ Column {
 
   property var stocks: null
 
+  Strings {
+    id: uiStrings
+    uiLanguageSetting: page.stocks && page.stocks.uiLanguageSetting ? page.stocks.uiLanguageSetting : "system"
+  }
+
+  // Touching these makes every t() binding re-render on a language change.
+  readonly property string i18nEpoch: uiStrings.preference + ":" + uiStrings.language + ":" + uiStrings.systemLanguage + ":" + uiStrings.enText.length + ":" + uiStrings.zhTwText.length
+
+  function t(key, fallback) {
+    var _ = page.i18nEpoch
+    return uiStrings.t(key, fallback)
+  }
+
   // The page Loader destroys this item when the panel closes or another page
   // is shown. Clear the keyboard grab here; Quickshell 0.3.1's Loader has no
   // unloaded signal.
@@ -27,12 +40,12 @@ Column {
 
     Chip {
       stocks: page.stocks
-      text: "‹ List"
+      text: page.t("settings.back", "‹ List")
       onClicked: page.stocks.showList()
     }
     Text {
       anchors.verticalCenter: parent.verticalCenter
-      text: "Settings"
+      text: page.t("settings.title", "Settings")
       textFormat: Text.PlainText
       color: page.stocks.textColor
       font.family: page.stocks.fontFamily
@@ -44,10 +57,37 @@ Column {
   Flow {
     x: Style.space(8)
     width: parent.width - Style.space(16)
+    spacing: Style.space(4)
+
+    Text {
+      text: page.t("settings.language", "Language")
+      textFormat: Text.PlainText
+      color: page.stocks.mutedForeground
+      font.family: page.stocks.fontFamily
+      font.pixelSize: page.stocks.fonts.caption
+    }
+
+    Repeater {
+      model: Model.UI_LANGUAGE_CHIPS
+
+      Chip {
+        required property var modelData
+        stocks: page.stocks
+        text: page.t(modelData.labelKey, modelData.id)
+        fontSize: page.stocks.fonts.caption
+        selected: page.stocks.uiLanguageSetting === modelData.id
+        onClicked: page.stocks.selectUiLanguage(modelData.id)
+      }
+    }
+  }
+
+  Flow {
+    x: Style.space(8)
+    width: parent.width - Style.space(16)
     spacing: Style.space(6)
 
     Text {
-      text: "Theme"
+      text: page.t("settings.theme", "Theme")
       textFormat: Text.PlainText
       color: page.stocks.mutedForeground
       font.family: page.stocks.fontFamily
@@ -77,7 +117,7 @@ Column {
       visible: page.stocks.hasTheme
     }
     Text {
-      text: page.stocks.themeStatus
+      text: Model.formatSettingsMessage(page.stocks.themeStatusState, page.t)
       textFormat: Text.PlainText
       color: page.stocks.textColor
       font.family: page.stocks.fontFamily
@@ -93,7 +133,7 @@ Column {
     spacing: Style.space(4)
 
     Text {
-      text: "Font"
+      text: page.t("settings.font", "Font")
       textFormat: Text.PlainText
       color: page.stocks.mutedForeground
       font.family: page.stocks.fontFamily
@@ -106,7 +146,7 @@ Column {
       Chip {
         required property var modelData
         stocks: page.stocks
-        text: modelData.label
+        text: page.t(modelData.labelKey, modelData.label)
         fontSize: page.stocks.fonts.caption
         selected: !page.stocks.customFontOpen && page.stocks.fontFamilySetting === modelData.id
         onClicked: page.stocks.selectFontFamily(modelData.id)
@@ -115,7 +155,7 @@ Column {
 
     Chip {
       stocks: page.stocks
-      text: "Custom"
+      text: page.t("settings.custom", "Custom")
       fontSize: page.stocks.fonts.caption
       selected: page.stocks.customFontOpen
       onClicked: page.stocks.selectFontFamily("custom")
@@ -137,7 +177,7 @@ Column {
     spacing: Style.space(4)
 
     Text {
-      text: "Size"
+      text: page.t("settings.size", "Size")
       textFormat: Text.PlainText
       color: page.stocks.mutedForeground
       font.family: page.stocks.fontFamily
@@ -164,7 +204,7 @@ Column {
     spacing: Style.space(4)
 
     Text {
-      text: "Agent"
+      text: page.t("settings.agent", "Agent")
       textFormat: Text.PlainText
       color: page.stocks.mutedForeground
       font.family: page.stocks.fontFamily
@@ -187,7 +227,7 @@ Column {
 
     Chip {
       stocks: page.stocks
-      text: "Custom"
+      text: page.t("settings.custom", "Custom")
       fontSize: page.stocks.fonts.caption
       selected: page.stocks.resolvedAgentProvider === "custom"
       onClicked: page.stocks.selectAgentProvider("custom")
@@ -195,15 +235,22 @@ Column {
   }
 
   Text {
-    visible: page.stocks.systemDefaultAgentCaption !== "" || page.stocks.agentProviderNote !== ""
+    visible: {
+      var _ = page.i18nEpoch
+      return Model.formatSettingsMessage(page.stocks.systemDefaultAgentMessage, page.t) !== ""
+        || Model.formatSettingsMessage(page.stocks.agentProviderNoteMessage, page.t) !== ""
+    }
     x: Style.space(8)
     width: parent.width - Style.space(16)
     wrapMode: Text.Wrap
     textFormat: Text.PlainText
     text: {
+      var _ = page.i18nEpoch
       var lines = []
-      if (page.stocks.systemDefaultAgentCaption !== "") lines.push(page.stocks.systemDefaultAgentCaption)
-      if (page.stocks.agentProviderNote !== "") lines.push(page.stocks.agentProviderNote)
+      var caption = Model.formatSettingsMessage(page.stocks.systemDefaultAgentMessage, page.t)
+      var note = Model.formatSettingsMessage(page.stocks.agentProviderNoteMessage, page.t)
+      if (caption !== "") lines.push(caption)
+      if (note !== "") lines.push(note)
       return lines.join("\n")
     }
     color: page.stocks.mutedForeground
@@ -218,7 +265,7 @@ Column {
 
     Text {
       anchors.verticalCenter: parent.verticalCenter
-      text: "Refresh every"
+      text: page.t("settings.refreshEvery", "Refresh every")
       textFormat: Text.PlainText
       color: page.stocks.mutedForeground
       font.family: page.stocks.fontFamily
@@ -234,7 +281,7 @@ Column {
     }
     Text {
       anchors.verticalCenter: parent.verticalCenter
-      text: "minutes ⏎"
+      text: page.t("settings.refreshMinutes", "minutes ⏎")
       textFormat: Text.PlainText
       color: page.stocks.mutedForeground
       font.family: page.stocks.fontFamily
@@ -248,7 +295,7 @@ Column {
     spacing: Style.space(4)
 
     Text {
-      text: "Watchlists"
+      text: page.t("settings.watchlists", "Watchlists")
       textFormat: Text.PlainText
       color: page.stocks.mutedForeground
       font.family: page.stocks.fontFamily
@@ -256,17 +303,17 @@ Column {
     }
     Chip {
       stocks: page.stocks
-      text: "Export"
+      text: page.t("settings.export", "Export")
       onClicked: page.stocks.requestExportWatchlists()
     }
     Chip {
       stocks: page.stocks
-      text: "Import"
+      text: page.t("settings.import", "Import")
       onClicked: page.stocks.requestImportWatchlists()
     }
     Chip {
       stocks: page.stocks
-      text: "Open JSON ↗"
+      text: page.t("settings.openJson", "Open JSON ↗")
       onClicked: page.stocks.openWatchlistsFile()
     }
   }
@@ -275,7 +322,11 @@ Column {
     x: Style.space(8)
     width: parent.width - Style.space(16)
     textFormat: Text.PlainText
-    text: page.stocks.fileDialogMessage !== "" ? page.stocks.fileDialogMessage : page.stocks.watchlistsPath
+    text: {
+      var _ = page.i18nEpoch
+      var msg = Model.formatSettingsMessage(page.stocks.fileDialogState, page.t)
+      return msg !== "" ? msg : page.stocks.watchlistsPath
+    }
     elide: Text.ElideMiddle
     color: page.stocks.mutedForeground
     font.family: page.stocks.fontFamily
@@ -293,7 +344,7 @@ Column {
     TextField {
       width: customFontLoader.width
       text: page.stocks.fontFamilySetting
-      placeholderText: "Family name ⏎"
+      placeholderText: page.t("settings.fontFamilyPlaceholder", "Family name ⏎")
       foreground: page.stocks.textColor
       font.family: page.stocks.fontFamily
       font.pixelSize: page.stocks.fonts.caption

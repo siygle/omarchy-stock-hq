@@ -60,6 +60,7 @@ Panel {
   readonly property bool sortDesc: setting("sortDesc", true) !== false && String(setting("sortDesc", true)) !== "false"
   readonly property string gistId: Model.normalizeGistId(setting("gistId", ""))
   readonly property string gistFile: Model.normalizeGistFile(setting("gistFile", ""))
+  readonly property string uiLanguageSetting: Model.normalizeUiLanguage(setting("uiLanguage", "system"))
   // Provider picker (claude | codex | custom). Mapped ids use the table in
   // Model.js; custom keeps agentCommand / screenerCommand. Detection is
   // cached here and refreshed when Settings or Screener opens.
@@ -81,10 +82,10 @@ Panel {
   readonly property var screenerCommand: Model.providerScreenerCommand(
     effectiveAgentProvider, setting("agentCommand", null), setting("screenerCommand", null))
   readonly property string screenerProviderName: Model.agentProviderLabel(effectiveAgentProvider)
-  readonly property string agentProviderNote: Model.agentProviderNote(agentProviderEffect)
-  readonly property string systemDefaultAgentCaption: agentProbeState === "missing"
-    ? "無法偵測 Omarchy 代理人"
-    : Model.systemDefaultAgentCaption(systemDefaultAgent)
+  readonly property var agentProviderNoteMessage: Model.agentProviderNoteMessage(agentProviderEffect)
+  readonly property var systemDefaultAgentMessage: agentProbeState === "missing"
+    ? Model.settingsMessage("probeMissing")
+    : Model.systemDefaultAgentMessage(systemDefaultAgent)
   readonly property var agentProviderChips: Model.agentProviderChips(
     resolvedAgentProvider, installedProviders, agentProbeState)
   readonly property int screenerMaxSetting: Model.screenerMaxItems(setting("screenerMaxItems", Model.SCREENER_DEFAULT_MAX_ITEMS))
@@ -106,7 +107,7 @@ Panel {
   // Level-1 extras: the settings box and the symbol being edited (-1 = adding).
   property bool settingsOpen: false
   property int editingIndex: -1
-  property string fileDialogMessage: ""
+  property var fileDialogState: Model.settingsMessage("")
   property string selectedImportPath: ""
   property string selectedExportPath: ""
   // Watchlist-from-prompt drafts. The page's text fields are destroyed with
@@ -174,6 +175,12 @@ Panel {
   property int themeRereads: 0
   property bool themeRetargeting: false
   property bool customFontOpen: false
+
+  Strings {
+    id: uiStrings
+    uiLanguageSetting: root.uiLanguageSetting
+  }
+
   readonly property var themeChoice: Model.chooseThemeSource([
     { path: homeDir + "/.config/omarchy/current/theme/colors.toml", text: configThemeText },
     { path: (Color.currentThemePath || "") + "/colors.toml", text: shellThemeText },
@@ -181,11 +188,7 @@ Panel {
   ])
   readonly property var themePalette: themeChoice.palette
   readonly property bool hasTheme: themePalette.found === true
-  readonly property string themeStatus: {
-    if (!hasTheme) return "Not found — using shell colors"
-    var name = String(themeNameText || "").replace(/^\s+|\s+$/g, "")
-    return name !== "" ? name : "Current Omarchy theme"
-  }
+  readonly property var themeStatusState: Model.themeStatusState(hasTheme, themeNameText)
   readonly property color textColor: hasTheme && themePalette.foreground !== "" ? themePalette.foreground : barForeground
   readonly property color surfaceColor: hasTheme && themePalette.background !== "" ? themePalette.background : "transparent"
   readonly property color accentColor: hasTheme && themePalette.accent !== "" ? themePalette.accent : Color.accent
@@ -549,7 +552,7 @@ Panel {
 
   function requestExportWatchlists() {
     if (exportSelectProc.running || exportProc.running) return
-    fileDialogMessage = "Choose an export folder…"
+    fileDialogState = Model.settingsMessage("chooseExportFolder")
     selectedExportPath = ""
     exportSelectProc.running = true
   }
@@ -562,19 +565,19 @@ Panel {
       target += defaultExportFilename()
     }
     var payload = JSON.stringify({ version: 1, activeWatchlist: root.activeWatchlist, watchlists: Model.cloneWatchlists(root.watchlists) }, null, 2) + "\n"
-    fileDialogMessage = "Exporting…"
+    fileDialogState = Model.settingsMessage("exporting")
     exportProc.start(Model.exportCommand(target, payload))
   }
 
   function handleExportResult(text) {
     var result = Model.parseCommandResult(text)
     var detail = String(result.output || "").split("\n")[0].trim()
-    fileDialogMessage = result.code === 0 && detail !== "" ? "Exported " + detail : "Export failed: " + (detail || "exit " + result.code)
+    fileDialogState = result.code === 0 && detail !== "" ? Model.settingsMessage("exported", [detail]) : Model.settingsMessage("exportFailed", [detail || ("exit " + result.code)])
   }
 
   function requestImportWatchlists() {
     if (importReadProc.running || importSelectProc.running) return
-    fileDialogMessage = "Choose a stock-list JSON file…"
+    fileDialogState = Model.settingsMessage("chooseImportFile")
     selectedImportPath = ""
     importSelectProc.running = true
   }
@@ -591,16 +594,15 @@ Panel {
     var read = Model.readWatchlistsDefinition(text)
     var definition = read.definition
     if (read.tooLarge) {
-      fileDialogMessage = "Import failed: over the limit of " + Model.MAX_WATCHLISTS + " lists, "
-        + Model.MAX_SYMBOLS_PER_LIST + " symbols per list or " + Math.round(Model.MAX_DEFINITION_BYTES / 1024) + " KB"
+      fileDialogState = Model.importFailedLimitMessage()
       return
     }
     if (!definition) {
-      fileDialogMessage = "Import failed: JSON must contain watchlists or symbols"
+      fileDialogState = Model.settingsMessage("importFailedJson")
       return
     }
     persistWatchlists(definition.watchlists, definition.activeWatchlist)
-    fileDialogMessage = "Imported " + selectedImportPath
+    fileDialogState = Model.settingsMessage("imported", [selectedImportPath])
   }
 
   function loadWatchlists(raw) {
@@ -689,6 +691,10 @@ Panel {
     var clean = Model.normalizeAgentProvider(id)
     if (clean === "") return
     updateSettings({ agentProvider: clean })
+  }
+
+  function selectUiLanguage(id) {
+    updateSettings({ uiLanguage: Model.normalizeUiLanguage(id) })
   }
 
   // Only v1 ids, and only --installed (never --select or a bare id, which
@@ -1082,27 +1088,27 @@ Panel {
 
   Process {
     id: exportSelectProc
-    command: ["omarchy-file-select", "--title", "Choose Stock HQ export folder", "--directory"]
+    command: ["omarchy-file-select", "--title", (uiStrings.language, uiStrings.t("settings.exportDialogTitle", "Choose Stock HQ export folder")), "--directory"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.selectedExportPath = String(text || "").trim()
     }
     onExited: function(exitCode) {
       if (exitCode === 0 && root.selectedExportPath !== "") root.handleSelectedExportPath(root.selectedExportPath)
-      else root.fileDialogMessage = "Export cancelled"
+      else root.fileDialogState = Model.settingsMessage("exportCancelled")
     }
   }
 
   Process {
     id: importSelectProc
-    command: ["omarchy-file-select", "--title", "Import Stock HQ JSON", "--extensions", "json"]
+    command: ["omarchy-file-select", "--title", (uiStrings.language, uiStrings.t("settings.importDialogTitle", "Import Stock HQ JSON")), "--extensions", "json"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.selectedImportPath = String(text || "").trim()
     }
     onExited: function(exitCode) {
       if (exitCode === 0 && root.selectedImportPath !== "") root.handleSelectedImportPath(root.selectedImportPath)
-      else root.fileDialogMessage = "Import cancelled"
+      else root.fileDialogState = Model.settingsMessage("importCancelled")
     }
   }
 

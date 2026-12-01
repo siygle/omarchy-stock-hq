@@ -18,6 +18,11 @@ test("offscreen shots of settings and both font sizes", { skip: !fs.existsSync(q
     text = text.replace(/^([ \t]+)verticalPadding:.*\n/gm, "")
     fs.writeFileSync(path.join(dir, name), text)
   }
+  fs.writeFileSync(path.join(dir, "Strings.qml"), fs.readFileSync(path.join(root, "Strings.qml"), "utf8"))
+  fs.mkdirSync(path.join(dir, "i18n"))
+  for (const name of ["en.json", "zh-TW.json"]) {
+    fs.copyFileSync(path.join(root, "i18n", name), path.join(dir, "i18n", name))
+  }
   let shot = fs.readFileSync(path.join(__dirname, "preview-shot.qml"), "utf8")
   shot = shot.replace('import "../Model.js" as Model', 'import "Model.js" as Model')
   shot = shot.replace('property string shotDir: "/opt/cursor/artifacts"', "property string shotDir: " + JSON.stringify(shotDir))

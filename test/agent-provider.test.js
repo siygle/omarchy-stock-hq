@@ -91,8 +91,8 @@ test("agentProviderChips hide missing ids except the saved one; detector failure
 
 test("system default caption names supported ids and marks others unsupported", () => {
   assert.equal(Model.normalizeDefaultAgentId("pi\n"), "pi")
-  assert.equal(Model.systemDefaultAgentCaption("pi"), "系統預設：pi（本外掛尚未支援）")
-  assert.equal(Model.systemDefaultAgentCaption("claude"), "系統預設：Claude")
+  assert.equal(Model.systemDefaultAgentCaption("pi"), "System default: pi (not supported in this plugin)")
+  assert.equal(Model.systemDefaultAgentCaption("claude"), "System default: Claude")
   assert.equal(Model.systemDefaultAgentCaption(""), "")
   assert.equal(Model.agentProviderLabel("custom"), "Custom")
 })

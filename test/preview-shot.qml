@@ -55,7 +55,13 @@ TestCase {
       accentColor: "#7aa2f7",
       surfaceColor: "#1a1b26",
       hasTheme: true,
-      themeStatus: "Tokyo Night",
+      themeStatusState: ({ kind: "themeNamed", args: ["Tokyo Night"] }),
+      uiLanguageSetting: "system",
+      customFontOpen: false,
+      resolvedAgentProvider: "claude",
+      agentProviderChips: [{ id: "claude", label: "Claude", installed: true, unavailable: false }],
+      systemDefaultAgentMessage: ({ kind: "", args: [] }),
+      agentProviderNoteMessage: ({ kind: "", args: [] }),
       validCount: 2,
       summary: ({ up: 1, down: 1, avgPct: 0.12 }),
       displayCurrency: "",
@@ -66,7 +72,7 @@ TestCase {
       sortDesc: true,
       editingIndex: -1,
       fetchError: "",
-      fileDialogMessage: "",
+      fileDialogState: ({ kind: "", args: [] }),
       watchlistsPath: "/home/user/.local/share/omarchy-stock-hq/watchlists.json",
       refreshMinutes: 5,
       activeWatchlist: 0,
@@ -102,6 +108,8 @@ TestCase {
       removeSymbol: function(s) {},
       selectFontFamily: function(f) {},
       selectFontSize: function(n) {},
+      selectUiLanguage: function(id) {},
+      selectAgentProvider: function(id) {},
       saveRefreshMinutes: function(t) {},
       requestExportWatchlists: function() {},
       requestImportWatchlists: function() {},
@@ -119,7 +127,7 @@ TestCase {
     id: settingsCard
     color: "#1a1b26"
     width: 720
-    height: 340
+    height: 400
     SettingsView {
       id: settingsPage
       anchors.left: parent.left

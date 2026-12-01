@@ -950,11 +950,124 @@ var FONT_SIZE_MAX = 14
 var FONT_SIZE_DEFAULT = 13
 
 var FONT_FAMILY_PRESETS = [
-  { id: "", label: "Theme" },
-  { id: "monospace", label: "Mono" },
-  { id: "sans-serif", label: "Sans" },
-  { id: "serif", label: "Serif" }
+  { id: "", label: "Theme", labelKey: "settings.fontTheme" },
+  { id: "monospace", label: "Mono", labelKey: "settings.fontMono" },
+  { id: "sans-serif", label: "Sans", labelKey: "settings.fontSans" },
+  { id: "serif", label: "Serif", labelKey: "settings.fontSerif" }
 ]
+
+// Settings language: "system" follows Omarchy (I18n.language); "en" / "zh-TW"
+// are explicit overrides. Unknown system languages fall back to English;
+// zh-CN must never silently pick zh-TW.
+var UI_LANGUAGE_CHIPS = [
+  { id: "system", labelKey: "settings.languageSystem" },
+  { id: "en", labelKey: "settings.languageEn" },
+  { id: "zh-TW", labelKey: "settings.languageZhTw" }
+]
+
+function normalizeUiLanguage(value) {
+  var s = trimString(value)
+  if (s === "" || s.toLowerCase() === "system") return "system"
+  if (s.toLowerCase() === "en") return "en"
+  if (s === "zh-TW" || s === "zh_TW" || s.toLowerCase() === "zh-tw") return "zh-TW"
+  return "system"
+}
+
+function supportedUiLanguage(code) {
+  return trimString(code) === "zh-TW" ? "zh-TW" : "en"
+}
+
+function resolveUiLanguage(setting, systemLanguage) {
+  var pref = normalizeUiLanguage(setting)
+  if (pref === "en" || pref === "zh-TW") return pref
+  return supportedUiLanguage(systemLanguage)
+}
+
+function parseCatalog(raw) {
+  try {
+    var parsed = JSON.parse(raw || "{}")
+    return (parsed && typeof parsed === "object" && !Array.isArray(parsed)) ? parsed : ({})
+  } catch (e) {
+    return ({})
+  }
+}
+
+function catalogValue(catalog, key) {
+  if (!catalog) return undefined
+  var value = catalog[key]
+  if (value && typeof value === "object") value = value.other
+  if (typeof value === "string" && value.length > 0) return value
+  return undefined
+}
+
+function catalogText(catalogs, language, key, fallback) {
+  var maps = catalogs && typeof catalogs === "object" ? catalogs : {}
+  if (language === "zh-TW") {
+    var tw = catalogValue(maps["zh-TW"], key)
+    if (tw !== undefined) return tw
+  }
+  var en = catalogValue(maps.en, key)
+  if (en !== undefined) return en
+  return fallback !== undefined ? fallback : key
+}
+
+function formatArgs(template, args) {
+  var s = String(template == null ? "" : template)
+  var list = args || []
+  for (var i = 0; i < list.length; i++) s = s.split("%" + (i + 1)).join(String(list[i]))
+  return s
+}
+
+var SETTINGS_MESSAGES = {
+  themeNotFound: { key: "settings.themeNotFound", fallback: "Not found — using shell colors" },
+  themeUnnamed: { key: "settings.themeUnnamed", fallback: "Current Omarchy theme" },
+  probeMissing: { key: "settings.probeMissing", fallback: "Could not detect Omarchy agents" },
+  systemDefault: { key: "settings.systemDefault", fallback: "System default: %1" },
+  systemDefaultUnsupported: { key: "settings.systemDefaultUnsupported", fallback: "System default: %1 (not supported in this plugin)" },
+  agentUnavailable: { key: "settings.agentUnavailable", fallback: "%1 is not installed. Running %2. Choose another agent in Settings." },
+  chooseExportFolder: { key: "settings.chooseExportFolder", fallback: "Choose an export folder…" },
+  exporting: { key: "settings.exporting", fallback: "Exporting…" },
+  exported: { key: "settings.exported", fallback: "Exported %1" },
+  exportFailed: { key: "settings.exportFailed", fallback: "Export failed: %1" },
+  exportCancelled: { key: "settings.exportCancelled", fallback: "Export cancelled" },
+  chooseImportFile: { key: "settings.chooseImportFile", fallback: "Choose a stock-list JSON file…" },
+  importFailedLimit: { key: "settings.importFailedLimit", fallback: "Import failed: over the limit of %1 lists, %2 symbols per list or %3 KB" },
+  importFailedJson: { key: "settings.importFailedJson", fallback: "Import failed: JSON must contain watchlists or symbols" },
+  imported: { key: "settings.imported", fallback: "Imported %1" },
+  importCancelled: { key: "settings.importCancelled", fallback: "Import cancelled" },
+  exportDialogTitle: { key: "settings.exportDialogTitle", fallback: "Choose Stock HQ export folder" },
+  importDialogTitle: { key: "settings.importDialogTitle", fallback: "Import Stock HQ JSON" }
+}
+
+function settingsMessage(kind, args) {
+  var list = []
+  if (args) for (var i = 0; i < args.length; i++) list.push(args[i])
+  return { kind: kind || "", args: list }
+}
+
+function formatSettingsMessage(message, t) {
+  if (!message || !message.kind) return ""
+  if (message.kind === "themeNamed") return String((message.args && message.args[0]) || "")
+  var spec = SETTINGS_MESSAGES[message.kind]
+  if (!spec) return ""
+  var tr = typeof t === "function" ? t : function (key, fallback) { return fallback !== undefined ? fallback : key }
+  var args = (message.args || []).slice()
+  if (message.kind === "agentUnavailable" && args[1] === "custom") args[1] = tr("settings.custom", "Custom")
+  return formatArgs(tr(spec.key, spec.fallback), args)
+}
+
+function themeStatusState(hasTheme, themeNameText) {
+  if (!hasTheme) return settingsMessage("themeNotFound")
+  var name = String(themeNameText == null ? "" : themeNameText).replace(/^\s+|\s+$/g, "")
+  if (name !== "") return settingsMessage("themeNamed", [name])
+  return settingsMessage("themeUnnamed")
+}
+
+function importFailedLimitMessage() {
+  return settingsMessage("importFailedLimit", [
+    MAX_WATCHLISTS, MAX_SYMBOLS_PER_LIST, Math.round(MAX_DEFINITION_BYTES / 1024)
+  ])
+}
 
 function normalizeFontFamily(value) {
   var s = trimString(value)
@@ -1904,11 +2017,16 @@ function effectiveAgentProvider(resolved, installed, probeState) {
   return { id: "custom", unavailable: true, requested: id }
 }
 
-function agentProviderNote(effect) {
-  if (!effect || !effect.unavailable) return ""
+function agentProviderNoteMessage(effect) {
+  if (!effect || !effect.unavailable) return settingsMessage("")
   var wanted = agentProviderLabel(effect.requested)
-  if (wanted === "") return ""
-  return wanted + " is not installed. Running " + agentProviderLabel(effect.id) + ". Choose another agent in Settings."
+  if (wanted === "") return settingsMessage("")
+  var running = effect.id === "custom" ? "custom" : agentProviderLabel(effect.id)
+  return settingsMessage("agentUnavailable", [wanted, running])
+}
+
+function agentProviderNote(effect, t) {
+  return formatSettingsMessage(agentProviderNoteMessage(effect), t)
 }
 
 function normalizeDefaultAgentId(text) {
@@ -1918,11 +2036,16 @@ function normalizeDefaultAgentId(text) {
   return s.toLowerCase()
 }
 
-function systemDefaultAgentCaption(id) {
+function systemDefaultAgentMessage(id) {
   var name = normalizeDefaultAgentId(id)
-  if (name === "") return ""
-  if (name === "claude" || name === "codex") return "系統預設：" + agentProviderLabel(name)
-  return "系統預設：" + name + "（本外掛尚未支援）"
+  if (name === "") return settingsMessage("")
+  if (name === "claude" || name === "codex")
+    return settingsMessage("systemDefault", [agentProviderLabel(name)])
+  return settingsMessage("systemDefaultUnsupported", [name])
+}
+
+function systemDefaultAgentCaption(id, t) {
+  return formatSettingsMessage(systemDefaultAgentMessage(id), t)
 }
 
 // Chips for Claude/Codex only. Custom is always added by the view.
@@ -2597,8 +2720,10 @@ if (typeof module !== "undefined") {
     providerTakeCommand: providerTakeCommand,
     providerScreenerCommand: providerScreenerCommand,
     effectiveAgentProvider: effectiveAgentProvider,
+    agentProviderNoteMessage: agentProviderNoteMessage,
     agentProviderNote: agentProviderNote,
     normalizeDefaultAgentId: normalizeDefaultAgentId,
+    systemDefaultAgentMessage: systemDefaultAgentMessage,
     systemDefaultAgentCaption: systemDefaultAgentCaption,
     agentProviderChips: agentProviderChips,
     screenerMaxItems: screenerMaxItems,
@@ -2707,6 +2832,18 @@ if (typeof module !== "undefined") {
     FONT_SIZE_MAX: FONT_SIZE_MAX,
     FONT_SIZE_DEFAULT: FONT_SIZE_DEFAULT,
     FONT_FAMILY_PRESETS: FONT_FAMILY_PRESETS,
+    UI_LANGUAGE_CHIPS: UI_LANGUAGE_CHIPS,
+    normalizeUiLanguage: normalizeUiLanguage,
+    supportedUiLanguage: supportedUiLanguage,
+    resolveUiLanguage: resolveUiLanguage,
+    parseCatalog: parseCatalog,
+    catalogText: catalogText,
+    formatArgs: formatArgs,
+    SETTINGS_MESSAGES: SETTINGS_MESSAGES,
+    settingsMessage: settingsMessage,
+    formatSettingsMessage: formatSettingsMessage,
+    themeStatusState: themeStatusState,
+    importFailedLimitMessage: importFailedLimitMessage,
     normalizeFontFamily: normalizeFontFamily,
     fontFamilyIsCustom: fontFamilyIsCustom,
     customFontFieldLive: customFontFieldLive,

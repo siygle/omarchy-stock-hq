@@ -24,7 +24,8 @@ test("qmllint catches missing imports and unknown Loader signals", () => {
     path.join(root, "Chip.qml"),
     path.join(root, "ScreenerView.qml"),
     path.join(root, "ScreenerJob.qml"),
-    path.join(root, "AgentRunner.qml")
+    path.join(root, "AgentRunner.qml"),
+    path.join(root, "Strings.qml")
   ], { encoding: "utf8" })
   const out = (run.stdout || "") + "\n" + (run.stderr || "")
   const bad = out.split("\n").filter((line) =>
