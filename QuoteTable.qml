@@ -45,11 +45,21 @@ Column {
   spacing: Style.space(6)
 
   readonly property real gap: Style.space(6)
+  readonly property real baseColsWidth: Style.space(850)
+  readonly property real colScale: {
+    var avail = Math.max(0, table.width - Style.space(16) - table.gap * (table.columns.length - 1))
+    var ideal = table.stocks ? Math.max(1, table.stocks.fontSize / Model.FONT_SIZE_DEFAULT) : 1
+    if (avail <= 0) return 1
+    return Math.max(0.5, Math.min(ideal, avail / baseColsWidth))
+  }
   readonly property var w: ({
-    symbol: Style.space(64), name: Style.space(88), price: Style.space(72), change: Style.space(62),
-    changePct: Style.space(62), dayPos: Style.space(84), gap: Style.space(54), range: Style.space(50),
-    week52Pos: Style.space(72), offHigh: Style.space(58), volume: Style.space(54), spark: Style.space(60),
-    time: Style.space(40), remove: Style.space(30)
+    symbol: Math.round(Style.space(64) * colScale), name: Math.round(Style.space(88) * colScale),
+    price: Math.round(Style.space(72) * colScale), change: Math.round(Style.space(62) * colScale),
+    changePct: Math.round(Style.space(62) * colScale), dayPos: Math.round(Style.space(84) * colScale),
+    gap: Math.round(Style.space(54) * colScale), range: Math.round(Style.space(50) * colScale),
+    week52Pos: Math.round(Style.space(72) * colScale), offHigh: Math.round(Style.space(58) * colScale),
+    volume: Math.round(Style.space(54) * colScale), spark: Math.round(Style.space(60) * colScale),
+    time: Math.round(Style.space(40) * colScale), remove: Math.round(Style.space(30) * colScale)
   })
   // Column order, header label, sort key ("" = not sortable), alignment.
   readonly property var columns: [

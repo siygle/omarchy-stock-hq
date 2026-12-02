@@ -6,7 +6,7 @@
 
 **Omarchy 工作列上的看盤外掛**：跑馬燈、自選股報價表、個股快覽。不裝別的程式也能完整使用。
 
-目前版本見 [manifest.json](../manifest.json)（`0.6.0`）· 外掛 ID：`io.github.siygle.stock-hq`
+目前版本見 [manifest.json](../manifest.json)（`0.7.0`）· 外掛 ID：`io.github.siygle.stock-hq`
 
 ![同一組報價總表與個股快覽並排的介紹圖](../preview.png)
 
@@ -153,7 +153,7 @@ omarchy bar set io.github.siygle.stock-hq openInApp false --json
 | `refreshMinutes` | `5` | 更新間隔（分鐘，最少 `1`） |
 | `uiLanguage` | `system` | 介面語言：`system`、`en` 或 `zh-TW` |
 | `fontFamily` | `""`（跟隨主題） | `""`、`monospace`、`sans-serif`、`serif` 或自訂字型 |
-| `fontSize` | `13` | 內文字級（`11`–`14` px） |
+| `fontSize` | `13` | 內文字級（`8`–`32` px，可用 `−`/`+` 逐級調整與重設） |
 | `tickerWidth` | `180` | 跑馬燈寬度（px，最少 `80`） |
 | `scrollSpeed` | `20` | 捲動速度（px/s，`0` 不捲動） |
 | `compact` | `false` | 跑馬燈僅顯示代號與漲跌幅 |

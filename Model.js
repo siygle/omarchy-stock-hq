@@ -1118,8 +1118,8 @@ function chooseThemeSource(candidates) {
   return { path: "", palette: parseThemePalette("") }
 }
 
-var FONT_SIZE_MIN = 11
-var FONT_SIZE_MAX = 14
+var FONT_SIZE_MIN = 8
+var FONT_SIZE_MAX = 32
 var FONT_SIZE_DEFAULT = 13
 
 var FONT_FAMILY_PRESETS = [
@@ -1452,13 +1452,20 @@ function normalizeFontSize(value) {
   return n
 }
 
+function stepFontSize(current, delta) {
+  var base = normalizeFontSize(current)
+  var d = parseInt(String(delta), 10)
+  if (isNaN(d)) return base
+  return normalizeFontSize(base + d)
+}
+
 // Sizes derived from the chosen body size so caption/title stay in proportion
-// and still fit the fixed column grid (11–14).
+// across the 8–32 px range.
 function fontRoles(size) {
   var s = normalizeFontSize(size)
   return {
-    caption: Math.max(10, s - 2),
-    bodySmall: Math.max(10, s - 1),
+    caption: Math.max(7, s - 2),
+    bodySmall: Math.max(7, s - 1),
     body: s,
     subtitle: s + 1,
     display: s + 4
@@ -3271,6 +3278,7 @@ if (typeof module !== "undefined") {
     fontFamilyIsCustom: fontFamilyIsCustom,
     customFontFieldLive: customFontFieldLive,
     normalizeFontSize: normalizeFontSize,
+    stepFontSize: stepFontSize,
     fontRoles: fontRoles,
     formatElapsed: formatElapsed,
     DEFAULT_SYMBOLS: DEFAULT_SYMBOLS,

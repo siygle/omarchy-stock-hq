@@ -170,6 +170,8 @@ Column {
     spacing: Style.space(4)
 
     Text {
+      height: sizeMinus.height
+      verticalAlignment: Text.AlignVCenter
       text: page.t("settings.size", "Size")
       textFormat: Text.PlainText
       color: page.stocks.mutedForeground
@@ -177,17 +179,44 @@ Column {
       font.pixelSize: page.stocks.fonts.caption
     }
 
-    Repeater {
-      model: page.sizeSteps
+    Chip {
+      id: sizeMinus
+      stocks: page.stocks
+      text: "−"
+      fontSize: page.stocks.fonts.caption
+      active: page.stocks.fontSize > Model.FONT_SIZE_MIN
+      onClicked: page.stocks.stepFontSize(-1)
+    }
 
-      Chip {
-        required property int modelData
-        stocks: page.stocks
-        text: String(modelData)
-        fontSize: modelData
-        selected: page.stocks.fontSize === modelData
-        onClicked: page.stocks.selectFontSize(modelData)
-      }
+    Text {
+      height: sizeMinus.height
+      verticalAlignment: Text.AlignVCenter
+      leftPadding: Style.space(4)
+      rightPadding: Style.space(4)
+      text: page.stocks.fontSize + " px"
+      textFormat: Text.PlainText
+      color: page.stocks.textColor
+      font.family: page.stocks.fontFamily
+      font.pixelSize: page.stocks.fonts.body
+      font.bold: true
+    }
+
+    Chip {
+      id: sizePlus
+      stocks: page.stocks
+      text: "+"
+      fontSize: page.stocks.fonts.caption
+      active: page.stocks.fontSize < Model.FONT_SIZE_MAX
+      onClicked: page.stocks.stepFontSize(1)
+    }
+
+    Chip {
+      id: sizeReset
+      stocks: page.stocks
+      text: page.t("settings.reset", "Reset")
+      fontSize: page.stocks.fonts.caption
+      active: page.stocks.fontSize !== Model.FONT_SIZE_DEFAULT
+      onClicked: page.stocks.selectFontSize(Model.FONT_SIZE_DEFAULT)
     }
   }
 
@@ -321,12 +350,6 @@ Column {
     color: page.stocks.mutedForeground
     font.family: page.stocks.fontFamily
     font.pixelSize: page.stocks.fonts.caption
-  }
-
-  readonly property var sizeSteps: {
-    var out = []
-    for (var n = Model.FONT_SIZE_MIN; n <= Model.FONT_SIZE_MAX; n++) out.push(n)
-    return out
   }
 
   Component {

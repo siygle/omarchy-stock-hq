@@ -6,7 +6,7 @@
 
 **A stock ticker tape, dense quotes table, and symbol research panel for the Omarchy bar** — standalone, zero API keys required.
 
-Current version: [`0.6.0`](manifest.json) · Plugin ID: `io.github.siygle.stock-hq`
+Current version: [`0.7.0`](manifest.json) · Plugin ID: `io.github.siygle.stock-hq`
 
 ![Quotes table and symbol detail view side by side](preview.png)
 
@@ -151,7 +151,7 @@ Settings live in `~/.config/omarchy/shell.json` under `io.github.siygle.stock-hq
 | `refreshMinutes` | `5` | Quote refresh interval in minutes (minimum `1`) |
 | `uiLanguage` | `system` | UI language: `system`, `en`, or `zh-TW` |
 | `fontFamily` | `""` (Theme) | `""`, `monospace`, `sans-serif`, `serif`, or custom family name |
-| `fontSize` | `13` | Body font size in px (`11`–`14`) |
+| `fontSize` | `13` | Body font size in px (`8`–`32`, adjustable by `-`/`+` with Reset) |
 | `tickerWidth` | `180` | Bar ticker width in px (minimum `80`) |
 | `scrollSpeed` | `20` | Ticker scroll speed in px/s (`0` disables scrolling) |
 | `compact` | `false` | Hide price on the bar ticker (show symbol and % change only) |

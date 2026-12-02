@@ -108,6 +108,7 @@ TestCase {
       removeSymbol: function(s) {},
       selectFontFamily: function(f) {},
       selectFontSize: function(n) {},
+      stepFontSize: function(d) {},
       selectUiLanguage: function(id) {},
       selectAgentProvider: function(id) {},
       saveRefreshMinutes: function(t) {},

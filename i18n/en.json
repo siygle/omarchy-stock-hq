@@ -15,6 +15,7 @@
   "settings.fontSerif": "Serif",
   "settings.custom": "Custom",
   "settings.size": "Size",
+  "settings.reset": "Reset",
   "settings.agent": "Agent",
   "settings.refreshEvery": "Refresh every",
   "settings.refreshMinutes": "minutes ⏎",

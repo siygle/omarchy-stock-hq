@@ -135,7 +135,7 @@ Panel {
   property var ratesRequested: []
   property int ratesRetries: 0
 
-  readonly property string userAgent: "Mozilla/5.0 (X11; Linux x86_64) omarchy-stock-hq/0.6.0"
+  readonly property string userAgent: "Mozilla/5.0 (X11; Linux x86_64) omarchy-stock-hq/0.7.0"
   readonly property bool loading: quotes.length === 0 && fetchError === ""
   // One row per watchlist symbol, cached rows included ("No cached data" until fetched).
   readonly property var quoteRows: Model.quoteRowsForSymbols(quotes, symbols, "No cached data")
@@ -171,6 +171,7 @@ Panel {
   readonly property string fontFamily: fontFamilySetting !== "" ? fontFamilySetting : (bar && bar.fontFamily ? bar.fontFamily : "monospace")
   readonly property int fontSize: Model.normalizeFontSize(setting("fontSize", Model.FONT_SIZE_DEFAULT))
   readonly property var fonts: Model.fontRoles(fontSize)
+  readonly property real fontScale: Math.max(1, fontSize / Model.FONT_SIZE_DEFAULT)
   readonly property color urgentForeground: bar ? bar.urgent : Color.urgent
 
   // Theme file texts. Preference is applied in themeChoice.
@@ -585,6 +586,10 @@ Panel {
 
   function selectFontSize(size) {
     updateSettings({ fontSize: Model.normalizeFontSize(size) })
+  }
+
+  function stepFontSize(delta) {
+    selectFontSize(Model.stepFontSize(fontSize, delta))
   }
 
   function saveRefreshMinutes(text) {
@@ -1309,7 +1314,7 @@ Panel {
     bar: root.bar
     open: root.opened
     focusTarget: keyCatcher
-    contentWidth: panel.fittedContentWidth(Style.space(950))
+    contentWidth: panel.fittedContentWidth(Style.space(Math.round(950 * root.fontScale)))
     contentHeight: panel.fittedContentHeight(content.implicitHeight)
 
     PanelKeyCatcher {
@@ -1417,9 +1422,23 @@ Panel {
 
       Component {
         id: settingsPage
-        SettingsView {
+        Flickable {
           width: settingsLoader.width
-          stocks: root
+          height: Math.min(settingsColumn.implicitHeight, root.maxContentHeight)
+          contentWidth: width
+          contentHeight: settingsColumn.implicitHeight
+          Component.onCompleted: contentY = 0
+          Component.onDestruction: root.editing = false
+          clip: true
+          interactive: contentHeight > height
+          boundsBehavior: Flickable.StopAtBounds
+          ScrollBar.vertical: ScrollBar { policy: interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+
+          SettingsView {
+            id: settingsColumn
+            width: parent.width - (parent.interactive ? Style.space(10) : 0)
+            stocks: root
+          }
         }
       }
 

@@ -113,6 +113,12 @@ BarWidget {
     function sync(): void { if (panelLoader.item && panelLoader.item.syncNow) panelLoader.item.syncNow() }
   }
 
+  readonly property int tickerFontSize: {
+    var wanted = panelLoader.item ? panelLoader.item.fonts.body : button.fontSize
+    if (button.height > 8) return Math.min(wanted, Math.max(button.fontSize, Math.floor(button.height - 4)))
+    return wanted
+  }
+
   // One pass over every item: colored quote text, neutral separator.
   component TapeRun: Row {
     spacing: 0
@@ -128,14 +134,14 @@ BarWidget {
           textFormat: Text.PlainText
           color: modelData.down ? root.downColor : (modelData.up ? root.upColor : button.foreground)
           font.family: panelLoader.item ? panelLoader.item.fontFamily : button.fontFamily
-          font.pixelSize: panelLoader.item ? panelLoader.item.fonts.body : button.fontSize
+          font.pixelSize: root.tickerFontSize
           renderType: Text.NativeRendering
         }
         Text {
           text: tape.separator
           color: Qt.darker(button.foreground, 1.6)
           font.family: panelLoader.item ? panelLoader.item.fontFamily : button.fontFamily
-          font.pixelSize: panelLoader.item ? panelLoader.item.fonts.body : button.fontSize
+          font.pixelSize: root.tickerFontSize
           renderType: Text.NativeRendering
         }
       }
