@@ -60,3 +60,36 @@ qs log -p /usr/share/omarchy/shell --tail 100
   - `AgentRunner.qml`: Single-symbol local AI quick-take runner.
   - `ScreenerJob.qml`: Background prompt-watchlist job lifecycle (`running` → `reading` → `saving` → `verifying` → `preview` → `added`).
 - **`i18n/`**: Flat JSON translation catalogs (`en.json`, `zh-TW.json`).
+
+## Local AI commands and safety
+
+The user-facing README only summarizes this. These are the built-in command lines and work-folder rules as of plugin `0.6.0`.
+
+Prompts are always passed on `stdin`, never on process `argv`. Pick `Claude`, `Codex`, or `Custom` in Settings (`agentProvider`). That setting is local to this plugin and does not change the system default agent.
+
+### Built-in commands
+
+- **Claude**
+  - Quick take: `["claude", "-p", "--allowedTools=WebSearch,WebFetch"]`
+  - Watchlist from prompt: `["claude", "-p", "--restricted", "--strict-mcp-config", "--tools=WebSearch,WebFetch,Write", "--allowedTools=WebSearch,WebFetch,Write"]`
+    - `--restricted` confines file writes to the private work folder and ignores user and project settings.
+    - `--strict-mcp-config` skips user MCP servers.
+    - `--tools` limits built-in tools to web search, fetch, and write.
+- **Codex**
+  - Quick take: `["codex", "--search", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "-"]`
+  - Watchlist from prompt: `["codex", "--search", "exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-"]`
+
+When `agentProvider` is `custom`, `agentCommand` is used for quick takes and `screenerCommand` (or `agentCommand` if that is unset) is used for prompt-generated watchlists. The custom command must be able to read the prompt from stdin and, for the screener, write files in the current working directory.
+
+### Work folders, limits, and validation
+
+Watchlist-from-prompt jobs run in a fresh `0700` work folder (`~/.local/share/omarchy-stock-hq/screener/<job-id>/`) under a 600-second `timeout` supervisor. A timed-out job reports `Agent timed out`.
+
+Agent output is treated as untrusted:
+
+- `watchlist.json` must be at most 256 KB. Optional `report.md` must be at most 1 MB. Symlinks are refused.
+- Every symbol is normalized and checked against allowed markets: `US`, `TW`, `TWO`, `HK`, `JP` (including post-2024 alphanumeric codes such as `285A.T`), `KR`, `KQ`, `SS`, `SZ`, `SG`, `TH`, `ID`, `MY`, and `AU`.
+- Source URLs must be `https`. Credentials and token-like query parameters are stripped.
+- External strings are rendered as plain text.
+
+Saved results and reports live under `~/.local/share/omarchy-stock-hq/reports/` (`0600`). Successful quick takes are cached under `~/.cache/omarchy-stocks/agent/` (or `$XDG_CACHE_HOME/omarchy-stocks/agent/`). Quote and chart cache is `~/.local/state/omarchy-stock-hq/cache.json`. Taiwan short names are cached in `~/.local/state/omarchy-stock-hq/tw-names.json`.
