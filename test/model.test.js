@@ -901,6 +901,38 @@ test("agentFileName / formatElapsed", () => {
   assert.equal(Model.formatElapsed(null), "0:00")
 })
 
+test("agentCacheReadCommand reads a cached answer bounded, refuses symlinks, reports missing (real sh)", () => {
+  const { spawnSync } = require("node:child_process")
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stock-hq-cache-"))
+  const read = (symbol) => {
+    const cmd = Model.agentCacheReadCommand(dir, symbol)
+    const r = spawnSync(cmd[0], cmd.slice(1), { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 })
+    return Model.parseCommandResult(r.stdout)
+  }
+  // Missing cache -> exit 4.
+  assert.equal(read("AAPL").code, 4)
+  // Normal round-trip through the header + output format.
+  fs.writeFileSync(path.join(dir, Model.agentFileName("AAPL")),
+    Model.agentFileText({ prompt: "Quick take", at: 1700000000000 }, "# Hi\n\nbody"))
+  const ok = read("AAPL")
+  assert.equal(ok.code, 0)
+  assert.deepEqual(Model.parseAgentFile(ok.output), { prompt: "Quick take", at: 1700000000000, output: "# Hi\n\nbody" })
+  // A symlink (even to a readable regular file) is refused -> exit 3.
+  const target = path.join(dir, "secret.md"); fs.writeFileSync(target, "x")
+  fs.symlinkSync(target, path.join(dir, Model.agentFileName("LINK")))
+  assert.equal(read("LINK").code, 3)
+  // An oversized cache from before the output cap is bounded at the source,
+  // not buffered whole.
+  fs.writeFileSync(path.join(dir, Model.agentFileName("BIG")),
+    Model.agentFileText({ prompt: "p", at: 1 }, "a".repeat(4 * 1024 * 1024)))
+  const big = read("BIG")
+  assert.equal(big.code, 0)
+  assert.ok(big.output.length <= Model.MAX_AGENT_CACHE_BYTES + 1, "read bounded, got " + big.output.length)
+  assert.ok(big.output.length >= Model.MAX_AGENT_OUTPUT_BYTES, "but a full answer still fits, got " + big.output.length)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test("agentFileText / parseAgentFile round-trip; plain files pass through", () => {
   const text = Model.agentFileText({ prompt: "Quick take", at: 1700000000000 }, "# Hi\n\nbody")
   assert.deepEqual(Model.parseAgentFile(text), { prompt: "Quick take", at: 1700000000000, output: "# Hi\n\nbody" })

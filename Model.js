@@ -2279,6 +2279,19 @@ function parseAgentFile(text) {
   return { prompt: String(meta.prompt || ""), at: toNumber(meta.at), output: raw.slice(m[0].length) }
 }
 
+// Reads a symbol's cached answer bounded at the source: `head -c` stops at one
+// header's worth past MAX_AGENT_OUTPUT_BYTES and closes the pipe, so an
+// oversized cache file left by a release from before the output cap can no
+// longer be buffered whole into shared-shell memory. A symlink or anything but
+// a regular file is refused (exit 3); a missing file is exit 4. Output arrives
+// atomically with the exit code via parseCommandResult.
+var MAX_AGENT_CACHE_BYTES = MAX_AGENT_OUTPUT_BYTES + 1024  // output cap plus the header line
+
+function agentCacheReadCommand(dir, symbol) {
+  return ghCommand("f=\"$1/$2\"; [ -L \"$f\" ] && exit 3; [ -e \"$f\" ] || exit 4; [ -f \"$f\" ] || exit 3; head -c \"$3\" -- \"$f\"",
+    [String(dir), agentFileName(symbol), String(MAX_AGENT_CACHE_BYTES + 1)], MAX_AGENT_CACHE_BYTES + 1)
+}
+
 // Controls.TextField is a QQuickTextInput. Its constructor connects
 // QClipboard::dataChanged to q_canPasteChanged (Qt 6.12 qquicktextinput.cpp
 // init, around 2894, and the slot around 3001). That slot calls
@@ -2693,19 +2706,24 @@ function screenerInstructions(opts) {
 // (0700, must be new), write instructions.md from stdin (exactly $2 bytes),
 // check the agent exists (exit 127 otherwise), then run the agent under an
 // independent `timeout` supervisor with that file on stdin, under the user's
-// own umask. A SIGTERM (`running = false` / Cancel) is trapped and forwarded
-// to the monitor so the agent and its children stop at once; a direct SIGKILL
-// (panel unload) leaves the monitor alive to enforce the deadline.
-// argv carries only the folder, byte count, timeout and the agent's fixed args.
+// own umask. The agent runs through OUTPUT_CAP_SCRIPT ($4 = cap, $5 = cap
+// script), so its combined stdout/stderr is hard-capped at MAX_AGENT_OUTPUT_BYTES
+// at the process level: a watchlist agent that emits one endless line can no
+// longer grow the reader's SplitParser buffer, and the progress log is bounded
+// before line buffering rather than only after. A SIGTERM (`running = false` /
+// Cancel) is trapped and forwarded to the monitor so the agent and its children
+// stop at once; a direct SIGKILL (panel unload) leaves the monitor alive to
+// enforce the deadline.
+// argv carries only the folder, byte count, timeout, cap and the agent's fixed args.
 var SCREENER_START_SCRIPT = "mask=$(umask); umask 077\n" +
-  "dir=$1; n=$2; limit=$3; shift 3\n" +
+  "dir=$1; n=$2; limit=$3; max=$4; cap=$5; shift 5\n" +
   "parent=${dir%/*}\n" +
   "mkdir -p -- \"$parent\" && chmod 700 -- \"$parent\" || exit 125\n" +
   "mkdir -- \"$dir\" && chmod 700 -- \"$dir\" && cd -P -- \"$dir\" || exit 125\n" +
   "head -c \"$n\" > " + SCREENER_INSTRUCTIONS_FILE + " || exit 125\n" +
   "command -v -- \"$1\" >/dev/null 2>&1 || { echo \"agent command not found: $1\"; exit 127; }\n" +
   "umask \"$mask\"\n" +
-  "timeout -k 5 \"$limit\" \"$@\" < " + SCREENER_INSTRUCTIONS_FILE + " 2>&1 &\n" +
+  "timeout -k 5 \"$limit\" sh -c \"$cap\" sh \"$max\" \"$@\" < " + SCREENER_INSTRUCTIONS_FILE + " &\n" +
   "monitor=$!\n" +
   "trap 'kill -TERM \"$monitor\" 2>/dev/null; wait \"$monitor\"; exit 143' TERM HUP INT\n" +
   "wait \"$monitor\""
@@ -2715,7 +2733,8 @@ function screenerStartCommand(command, instructions, dir, timeoutSeconds) {
   var limit = typeof timeoutSeconds === "number" && isFinite(timeoutSeconds) && timeoutSeconds > 0
     ? Math.floor(timeoutSeconds) : SCREENER_TIMEOUT_SECONDS
   return {
-    command: ["sh", "-c", SCREENER_START_SCRIPT, "sh", String(dir), String(utf8Length(text)), String(limit)].concat(screenerArgv(command)),
+    command: ["sh", "-c", SCREENER_START_SCRIPT, "sh", String(dir), String(utf8Length(text)), String(limit),
+      String(MAX_AGENT_OUTPUT_BYTES), OUTPUT_CAP_SCRIPT].concat(screenerArgv(command)),
     stdin: text
   }
 }
@@ -3300,6 +3319,8 @@ if (typeof module !== "undefined") {
     agentFileName: agentFileName,
     agentFileText: agentFileText,
     parseAgentFile: parseAgentFile,
+    MAX_AGENT_CACHE_BYTES: MAX_AGENT_CACHE_BYTES,
+    agentCacheReadCommand: agentCacheReadCommand,
     listPageLive: listPageLive,
     detailPageLive: detailPageLive,
     settingsPageLive: settingsPageLive,

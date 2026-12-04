@@ -634,6 +634,27 @@ test("confirming adds one list and never goes through importWatchlistsText", () 
   assert.match(runner, /agentProc\.running \|\| blocked\) return false/)
 })
 
+test("screenerStartCommand caps the agent progress stream so one endless line cannot grow unbounded", () => {
+  const data = tmpData()
+  try {
+    const work = Model.screenerWorkDir(data, Model.screenerJobId(new Date(), 0.5))
+    // The agent emits ~5 MiB on a single line (no newline) and still writes a
+    // valid result file. Before the cap, that whole line buffered in the
+    // ScreenerJob SplitParser; now the process stdout is bounded at the source.
+    const agent = ["sh", "-c",
+      "head -c 5000000 /dev/zero | tr '\\0' a; printf '%s' '{\"version\":1,\"name\":\"L\",\"items\":[]}' > watchlist.json"]
+    const res = run(Model.screenerStartCommand(agent, "x", work), { maxBuffer: 8 * 1024 * 1024 })
+    assert.equal(res.status, 0)
+    assert.equal(res.stdout.length, Model.MAX_AGENT_OUTPUT_BYTES, "stdout capped, got " + res.stdout.length)
+    // The result the agent wrote is still readable and valid.
+    const read = Model.parseCommandResult(run({ command: Model.screenerReadCommand(work), stdin: "" }).stdout)
+    assert.equal(read.code, 0)
+    assert.equal(Model.parseScreenerResult(read.output, 20).ok, true)
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
 test("screenerStartCommand enforces timeout and stops hanging agents with exit 124", () => {
   const data = tmpData()
   try {

@@ -69,10 +69,14 @@ Item {
   }
 
   // Loads the saved answer for `symbol` unless this session already has one.
+  // The read goes through a `head -c`-capped command, not a bare FileView, so
+  // an oversized cache file left by a release from before the output cap is
+  // bounded at the source instead of being buffered whole.
   function loadCached(symbol) {
-    if (!symbol || results[symbol]) return
+    if (!symbol || results[symbol] || reader.running) return
     readerSymbol = symbol
-    reader.path = cacheDir + "/" + Model.agentFileName(symbol)
+    reader.command = Model.agentCacheReadCommand(cacheDir, symbol)
+    reader.running = true
   }
 
   function finish(exitCode) {
@@ -126,13 +130,18 @@ Item {
     onTriggered: runner.now = Date.now()
   }
 
-  FileView {
+  Process {
     id: reader
-    printErrors: false
-    onLoaded: {
+    stdout: StdioCollector { id: readerOut; waitForEnd: true }
+    onExited: function(exitCode) {
       var symbol = runner.readerSymbol
+      runner.readerSymbol = ""
       if (symbol === "" || runner.results[symbol]) return
-      var parsed = Model.parseAgentFile(Model.truncateUtf8(text(), Model.MAX_AGENT_OUTPUT_BYTES + 1024))
+      // A missing cache (exit 4), a refused symlink/non-file (exit 3), or any
+      // read error just leaves the symbol unanswered.
+      var res = Model.parseCommandResult(readerOut.text)
+      if (res.code !== 0) return
+      var parsed = Model.parseAgentFile(Model.truncateUtf8(res.output, Model.MAX_AGENT_CACHE_BYTES))
       runner.setResult(symbol, { status: "saved", output: parsed.output, prompt: parsed.prompt, at: parsed.at, exitCode: 0 })
     }
   }

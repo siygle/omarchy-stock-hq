@@ -83,9 +83,9 @@ When `agentProvider` is `custom`, `agentCommand` is used for quick takes and `sc
 
 ### Work folders, limits, and validation
 
-Watchlist-from-prompt jobs run in a fresh `0700` work folder (`~/.local/share/omarchy-stock-hq/screener/<job-id>/`) under a 600-second `timeout` supervisor. A timed-out job reports `Agent timed out`.
+Watchlist-from-prompt jobs run in a fresh `0700` work folder (`~/.local/share/omarchy-stock-hq/screener/<job-id>/`) under a 600-second `timeout` supervisor. A timed-out job reports `Agent timed out`. The agent's combined stdout/stderr is hard-capped at 256 KiB at the process level (through the same `head -c` wrapper as quick takes), so one endless progress line cannot grow the job's `SplitParser` buffer; the result file it writes is validated separately.
 
-Quick takes run in the private agent cache folder under a 600-second `timeout` supervisor (status `timed out`), with stdout and stderr capped at 256 KiB by the wrapper itself; the runner also caps the in-memory answer at that size, stops the agent when it is reached, and keeps and saves what fit, marked as cut short. Saved answers are read back with the same cap. The answer is rendered as Markdown only after images (`![...]`) and raw HTML (`<`) are neutralized, so showing it never fetches a remote resource; clicking a link opens only `http(s)` URLs.
+Quick takes run in the private agent cache folder under a 600-second `timeout` supervisor (status `timed out`), with stdout and stderr capped at 256 KiB by the wrapper itself; the runner also caps the in-memory answer at that size, stops the agent when it is reached, and keeps and saves what fit, marked as cut short. Saved answers are read back through a `head -c`-bounded command (symlinks refused), so an oversized cache file left by an earlier release is bounded at the source rather than buffered whole. The answer is rendered as Markdown only after images (`![...]`) and raw HTML (`<`) are neutralized, so showing it never fetches a remote resource; clicking a link opens only `http(s)` URLs.
 
 Agent output is treated as untrusted:
 
