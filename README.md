@@ -6,7 +6,7 @@
 
 **A stock ticker tape, dense quotes table, and symbol research panel for the Omarchy bar.** The plugin is standalone and needs no API keys.
 
-Current version: [`0.7.0`](manifest.json) · Plugin ID: `io.github.siygle.stock-hq`
+Current version: [`0.7.1`](manifest.json) · Plugin ID: `io.github.siygle.stock-hq`
 
 ![Quotes table and symbol detail, English UI, demo watchlists](preview.png)
 

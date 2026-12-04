@@ -6,7 +6,7 @@
 
 **Omarchy 工作列上的看盤外掛**：跑馬燈、自選股報價表、個股快覽。不裝別的程式也能完整使用，也不需要 API 金鑰。
 
-目前版本見 [manifest.json](../manifest.json)（`0.7.0`）· 外掛 ID：`io.github.siygle.stock-hq`
+目前版本見 [manifest.json](../manifest.json)（`0.7.1`）· 外掛 ID：`io.github.siygle.stock-hq`
 
 ![英文介面的報價總表與個股快覽，示範清單](../preview.png)
 

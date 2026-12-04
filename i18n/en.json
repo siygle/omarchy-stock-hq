@@ -53,6 +53,8 @@
   "detail.busyWith": "Agent busy with %1",
   "detail.cancelled": "%1 cancelled",
   "detail.failed": "%1 failed (exit %2)",
+  "detail.timedOut": "%1 timed out",
+  "detail.truncated": "%1 · %2 · answer too long, cut short",
   "detail.legend": "Dotted line: SMA20 · green/red dashed: recent support/resistance",
   "detail.loadingChart": "Loading chart…",
   "detail.noChart": "No chart data",

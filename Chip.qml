@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // Small toggle-looking button used for range chips, the currency switch,
 // sort headers and agent presets. Colors come from the owning Panel.
@@ -13,8 +14,8 @@ Rectangle {
   property int fontSize: stocks && stocks.fonts ? stocks.fonts.caption : Style.font.caption
   signal clicked(int button)
 
-  readonly property color foreground: chip.stocks ? (chip.stocks.textColor || chip.stocks.barForeground) : Color.foreground
-  readonly property color accent: chip.stocks && chip.stocks.accentColor ? chip.stocks.accentColor : Color.accent
+  readonly property color foreground: chip.stocks ? (chip.stocks.textColor || chip.stocks.barForeground) : Commons.Color.foreground
+  readonly property color accent: chip.stocks && chip.stocks.accentColor ? chip.stocks.accentColor : Commons.Color.accent
 
   width: chipText.implicitWidth + Style.space(12)
   height: chipText.implicitHeight + Style.space(6)

@@ -802,6 +802,73 @@ test("agentCommand creates the answer folder 0700 and tightens an existing one (
   fs.rmSync(base, { recursive: true, force: true })
 })
 
+test("agentCommand bounds the answer: byte cap, deadline, agent exit code (real sh)", () => {
+  const { spawnSync } = require("node:child_process")
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path")
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "stock-hq-agent-bounds-"))
+  const dir = path.join(base, "agent")
+  const run = (cmd, timeout) => {
+    const spec = Model.agentCommand(cmd, "x", dir, timeout)
+    const started = Date.now()
+    const r = spawnSync(spec.command[0], spec.command.slice(1), { input: spec.stdin, maxBuffer: 64 * 1024 * 1024 })
+    return { code: r.status, bytes: r.stdout.length, ms: Date.now() - started }
+  }
+  const cap = Model.MAX_AGENT_OUTPUT_BYTES + 1
+  // One endless line: the reader would otherwise buffer it whole.
+  const line = run(["sh", "-c", "head -c 8000000 /dev/zero | tr '\\0' a"])
+  assert.deepEqual([line.code, line.bytes], [0, cap])
+  // Endless output is cut at the cap and stopped by the deadline.
+  const endless = run(["yes"], 1)
+  assert.deepEqual([endless.code, endless.bytes], [124, cap])
+  assert.ok(endless.ms < 9000, String(endless.ms))
+  // A silent hang ends at the deadline too.
+  assert.equal(run(["sleep", "30"], 1).code, 124)
+  // The agent's own exit code survives the output pipe.
+  assert.equal(run(["sh", "-c", "echo hi; exit 3"]).code, 3)
+  fs.rmSync(base, { recursive: true, force: true })
+})
+
+test("agentCommand: SIGTERM to the owner stops the agent at once (real sh)", () => {
+  const { spawn } = require("node:child_process")
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path")
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "stock-hq-agent-term-"))
+  const marker = path.join(base, "alive")
+  const spec = Model.agentCommand(["sh", "-c", "while :; do date +%s%N > \"$0\"; sleep 0.1; done", marker], "x", path.join(base, "agent"))
+  const child = spawn(spec.command[0], spec.command.slice(1), { stdio: ["pipe", "ignore", "ignore"] })
+  child.stdin.end(spec.stdin)
+  const wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+  for (let i = 0; i < 100 && !fs.existsSync(marker); i++) wait(20)
+  assert.ok(fs.existsSync(marker), "agent did not start")
+  child.kill("SIGTERM")
+  wait(1500)
+  const before = fs.readFileSync(marker, "utf8")
+  wait(500)
+  assert.equal(fs.readFileSync(marker, "utf8"), before, "agent kept running after SIGTERM")
+  fs.rmSync(base, { recursive: true, force: true })
+})
+
+test("agentOutputAppend caps the in-memory answer; truncateUtf8 keeps whole characters", () => {
+  let r = Model.agentOutputAppend("", 0, "台積電")
+  assert.deepEqual(r, { output: "台積電", bytes: 9, over: false })
+  r = Model.agentOutputAppend(r.output, r.bytes, "a")
+  assert.deepEqual(r, { output: "台積電\na", bytes: 11, over: false })
+  const full = "a".repeat(Model.MAX_AGENT_OUTPUT_BYTES - 1)
+  assert.equal(Model.agentOutputAppend("", 0, full).over, false)
+  const over = Model.agentOutputAppend(full, full.length, "b")  // "\nb" makes MAX + 1
+  assert.deepEqual(over, { output: full, bytes: full.length, over: true })
+  assert.equal(Model.truncateUtf8("台積電abc", 7), "台積")
+  assert.equal(Model.truncateUtf8("a😀b", 4), "a")
+  assert.equal(Model.truncateUtf8("short", 100), "short")
+})
+
+test("agentMarkdown neutralizes images and HTML; agentLinkUrl opens only http(s)", () => {
+  assert.equal(Model.agentMarkdown("![x](https://t/i.png) <img src=x> [ok](https://e.com)"),
+    "&#33;[x](https://t/i.png) &lt;img src=x> [ok](https://e.com)")
+  assert.equal(Model.agentMarkdown(null), "")
+  assert.equal(Model.agentLinkUrl("https://example.com/a?b=1"), "https://example.com/a?b=1")
+  for (const bad of ["file:///etc/passwd", "javascript:alert(1)", "foo://x", "https://a b", "https://x\n"]) assert.equal(Model.agentLinkUrl(bad), "", bad)
+})
+
 test("privateStorageCommand makes dirs 0700 and files 0600 under umask 022 (real sh)", () => {
   const { spawnSync } = require("node:child_process")
   const fs = require("node:fs"), os = require("node:os"), path = require("node:path")

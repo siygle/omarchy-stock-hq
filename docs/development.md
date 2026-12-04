@@ -85,6 +85,8 @@ When `agentProvider` is `custom`, `agentCommand` is used for quick takes and `sc
 
 Watchlist-from-prompt jobs run in a fresh `0700` work folder (`~/.local/share/omarchy-stock-hq/screener/<job-id>/`) under a 600-second `timeout` supervisor. A timed-out job reports `Agent timed out`.
 
+Quick takes run in the private agent cache folder under a 600-second `timeout` supervisor (status `timed out`), with stdout and stderr capped at 256 KiB by the wrapper itself; the runner also caps the in-memory answer at that size, stops the agent when it is reached, and keeps and saves what fit, marked as cut short. Saved answers are read back with the same cap. The answer is rendered as Markdown only after images (`![...]`) and raw HTML (`<`) are neutralized, so showing it never fetches a remote resource; clicking a link opens only `http(s)` URLs.
+
 Agent output is treated as untrusted:
 
 - `watchlist.json` must be at most 256 KB. Optional `report.md` must be at most 1 MB. Symlinks are refused.

@@ -3,6 +3,7 @@ import QtQuick.Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -172,7 +173,7 @@ Panel {
   readonly property int fontSize: Model.normalizeFontSize(setting("fontSize", Model.FONT_SIZE_DEFAULT))
   readonly property var fonts: Model.fontRoles(fontSize)
   readonly property real fontScale: Math.max(1, fontSize / Model.FONT_SIZE_DEFAULT)
-  readonly property color urgentForeground: bar ? bar.urgent : Color.urgent
+  readonly property color urgentForeground: bar ? bar.urgent : Commons.Color.urgent
 
   // Theme file texts. Preference is applied in themeChoice.
   property string configThemeText: ""
@@ -237,7 +238,7 @@ Panel {
 
   readonly property var themeChoice: Model.chooseThemeSource([
     { path: homeDir + "/.config/omarchy/current/theme/colors.toml", text: configThemeText },
-    { path: (Color.currentThemePath || "") + "/colors.toml", text: shellThemeText },
+    { path: (Commons.Color.currentThemePath || "") + "/colors.toml", text: shellThemeText },
     { path: homeDir + "/.local/state/omarchy/current/theme/colors.toml", text: stateThemeText }
   ])
   readonly property var themePalette: themeChoice.palette
@@ -245,7 +246,7 @@ Panel {
   readonly property var themeStatusState: Model.themeStatusState(hasTheme, themeNameText)
   readonly property color textColor: hasTheme && themePalette.foreground !== "" ? themePalette.foreground : barForeground
   readonly property color surfaceColor: hasTheme && themePalette.background !== "" ? themePalette.background : "transparent"
-  readonly property color accentColor: hasTheme && themePalette.accent !== "" ? themePalette.accent : Color.accent
+  readonly property color accentColor: hasTheme && themePalette.accent !== "" ? themePalette.accent : Commons.Color.accent
   readonly property color mutedForeground: {
     if (hasTheme && themePalette.muted !== "") return themePalette.muted
     if (hasTheme && themePalette.dark_foreground !== "") return themePalette.dark_foreground
@@ -271,7 +272,7 @@ Panel {
 
   readonly property string configThemePath: homeDir + "/.config/omarchy/current/theme/colors.toml"
   readonly property string stateThemePath: homeDir + "/.local/state/omarchy/current/theme/colors.toml"
-  readonly property string shellThemePath: (Color.currentThemePath || "") + "/colors.toml"
+  readonly property string shellThemePath: (Commons.Color.currentThemePath || "") + "/colors.toml"
   readonly property string stateThemeNamePath: Model.themeNamePath(stateThemePath)
   readonly property string stateThemeParent: Model.themeParentPath(stateThemePath)
   readonly property string configThemeParent: Model.themeParentPath(configThemePath)

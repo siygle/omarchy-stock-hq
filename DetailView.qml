@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
 import "Model.js" as Model
 
@@ -62,6 +63,8 @@ Column {
     var when = r.at ? dateText(new Date(r.at), "dayMonthTime") : ""
     if (r.status === "running") return t("detail.running", "Running %1… %2", [name, runner.elapsedFor(quote.symbol)])
     if (r.status === "error") return t("detail.failed", "%1 failed (exit %2)", [name, r.exitCode])
+    if (r.status === "timeout") return t("detail.timedOut", "%1 timed out", [name])
+    if (r.truncated) return t("detail.truncated", "%1 · %2 · answer too long, cut short", [name, when])
     if (r.status === "cancelled") return t("detail.cancelled", "%1 cancelled", [name])
     if (r.status === "saved") return t("detail.saved", "%1 · saved %2", [name, when])
     return name + " · " + when
@@ -486,16 +489,19 @@ Column {
     Text {
       id: answerText
       width: answer.width
-      text: detail.result ? String(detail.result.output || "") : ""
+      // Untrusted agent output: images and raw HTML are neutralized first so
+      // laying the answer out never fetches a remote resource.
+      text: detail.result ? Model.agentMarkdown(detail.result.output) : ""
       textFormat: Text.MarkdownText
       wrapMode: Text.Wrap
       color: detail.stocks.textColor
-      linkColor: Color.accent
+      linkColor: Commons.Color.accent
       font.family: detail.stocks.fontFamily
       font.pixelSize: detail.stocks.fonts.bodySmall
       onLinkActivated: function(link) {
-        if (detail.stocks.bar && typeof detail.stocks.bar.run === "function")
-          detail.stocks.bar.run("xdg-open " + Model.shellQuote(link))
+        var url = Model.agentLinkUrl(link)
+        if (url !== "" && detail.stocks.bar && typeof detail.stocks.bar.run === "function")
+          detail.stocks.bar.run("xdg-open " + Model.shellQuote(url))
       }
     }
   }

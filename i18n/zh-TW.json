@@ -53,6 +53,8 @@
   "detail.busyWith": "AI 工具正在分析 %1",
   "detail.cancelled": "%1 已取消",
   "detail.failed": "%1 失敗（結束代碼 %2）",
+  "detail.timedOut": "%1 逾時",
+  "detail.truncated": "%1 · %2 · 回覆過長，已截斷",
   "detail.legend": "點線：SMA20 · 綠／紅虛線：近期支撐／壓力",
   "detail.loadingChart": "正在載入圖表…",
   "detail.noChart": "沒有圖表資料",

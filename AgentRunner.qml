@@ -6,7 +6,9 @@ import "Model.js" as Model
 // Runs the configured agent CLI on one symbol at a time in the background,
 // streams its stdout into `results[SYMBOL].output`, and keeps the latest
 // answer per symbol under ~/.cache/omarchy-stocks/agent/<SYMBOL>.md so it
-// survives a shell restart.
+// survives a shell restart. The run is bounded by Model.agentCommand (wall
+// time and output bytes); an answer that reaches MAX_AGENT_OUTPUT_BYTES is
+// stopped, kept as far as it got, and marked truncated.
 Item {
   id: runner
   visible: false
@@ -19,7 +21,7 @@ Item {
     return base + "/omarchy-stocks/agent"
   }
 
-  // SYMBOL -> { status: running|done|error|cancelled|saved, output, prompt, at, exitCode }
+  // SYMBOL -> { status: running|done|error|cancelled|timeout|saved, output, bytes, truncated, prompt, at, exitCode }
   property var results: ({})
   property string runningSymbol: ""
   property string readerSymbol: ""
@@ -55,7 +57,7 @@ Item {
     runningSymbol = symbol
     cancelRequested = false
     now = Date.now()
-    setResult(symbol, { status: "running", output: "", prompt: promptName, at: now, exitCode: null })
+    setResult(symbol, { status: "running", output: "", bytes: 0, truncated: false, prompt: promptName, at: now, exitCode: null })
     agentProc.start(Model.agentCommand(command, prompt, cacheDir))
     return true
   }
@@ -77,7 +79,12 @@ Item {
     var symbol = runningSymbol
     if (symbol === "") return
     var r = results[symbol] || {}
-    var status = cancelRequested ? "cancelled" : (exitCode === 0 ? "done" : "error")
+    // A truncated answer was stopped on purpose; keep what fit.
+    var status = r.truncated ? "done"
+      : cancelRequested ? "cancelled"
+      : exitCode === 0 ? "done"
+      : exitCode === 124 ? "timeout"
+      : "error"
     setResult(symbol, { status: status, exitCode: exitCode })
     if (status === "done" && String(r.output || "").replace(/\s+/g, "") !== "") {
       writer.path = cacheDir + "/" + Model.agentFileName(symbol)
@@ -91,8 +98,14 @@ Item {
     stdout: SplitParser {
       onRead: function(line) {
         var r = runner.results[runner.runningSymbol]
-        if (!r) return
-        runner.setResult(runner.runningSymbol, { output: (r.output ? r.output + "\n" : "") + line })
+        if (!r || r.truncated) return
+        var next = Model.agentOutputAppend(r.output, r.bytes, line)
+        if (next.over) {
+          runner.setResult(runner.runningSymbol, { truncated: true })
+          agentProc.running = false
+          return
+        }
+        runner.setResult(runner.runningSymbol, { output: next.output, bytes: next.bytes })
       }
     }
     // Let the last buffered lines land before the run is closed out.
@@ -119,7 +132,7 @@ Item {
     onLoaded: {
       var symbol = runner.readerSymbol
       if (symbol === "" || runner.results[symbol]) return
-      var parsed = Model.parseAgentFile(text())
+      var parsed = Model.parseAgentFile(Model.truncateUtf8(text(), Model.MAX_AGENT_OUTPUT_BYTES + 1024))
       runner.setResult(symbol, { status: "saved", output: parsed.output, prompt: parsed.prompt, at: parsed.at, exitCode: 0 })
     }
   }

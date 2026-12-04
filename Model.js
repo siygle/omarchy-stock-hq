@@ -2102,15 +2102,93 @@ function agentArgv(command, prompt) {
   return { argv: out, stdin: embedded ? "" : String(prompt) }
 }
 
-// The agent runs in `dir` (its cache folder) with the prompt on stdin. `exec`
-// keeps the CLI as the process Quickshell started, so cancelling stops it.
-// Returns { command, stdin }.
+// Quick-take bounds. The answer is kept in memory, shown, and saved per
+// symbol, so its size and the run's wall time are capped independently of
+// the agent CLI.
+var AGENT_TIMEOUT_SECONDS = 600
+var MAX_AGENT_OUTPUT_BYTES = 256 * 1024
+
+// Runs argv ($2...) with stdout+stderr passed through at most $1 bytes. The
+// rest is drained and dropped, so the reader's buffer stays bounded even for
+// one endless line, and the agent's own exit code is still returned (a plain
+// pipeline would report head's). The agent gets no copy of the helper fds.
+var OUTPUT_CAP_SCRIPT = "max=$1; shift\n" +
+  "exec 4>&1\n" +
+  "code=$( { { \"$@\" 2>&1 4>&- 5>&-; echo \"$?\" >&5; } | { head -c \"$max\"; cat >/dev/null; } >&4 5>&-; } 5>&1 )\n" +
+  "exit \"${code:-1}\""
+
+// The agent runs in `dir` (its cache folder) with the prompt on stdin, under
+// an independent `timeout` supervisor (exit 124 at the deadline) and with
+// its output capped at one byte past MAX_AGENT_OUTPUT_BYTES, so the runner
+// can tell a full answer from a cut one. A SIGTERM (Cancel, or the runner
+// stopping an over-long answer) is trapped and forwarded to the monitor,
+// which stops the agent's whole process group; a direct SIGKILL (panel
+// unload) leaves the monitor alive to enforce the deadline.
 // The folder is created/tightened to 0700 (umask in a subshell, so the agent
 // itself keeps the user's umask) because saved answers name the symbols.
-function agentCommand(command, prompt, dir) {
+// Returns { command, stdin }.
+var AGENT_START_SCRIPT = "dir=$1; limit=$2; max=$3; cap=$4; shift 4\n" +
+  "(umask 077 && mkdir -p -- \"$dir\") && chmod 700 -- \"$dir\" && cd -- \"$dir\" || exit 125\n" +
+  "exec 3<&0\n" +
+  "timeout -k 5 \"$limit\" sh -c \"$cap\" sh \"$max\" \"$@\" <&3 3<&- &\n" +
+  "monitor=$!\n" +
+  "exec 3<&-\n" +
+  "trap 'kill -TERM \"$monitor\" 2>/dev/null; wait \"$monitor\"; exit 143' TERM HUP INT\n" +
+  "wait \"$monitor\""
+
+function agentCommand(command, prompt, dir, timeoutSeconds) {
   var a = agentArgv(command, prompt)
-  return { command: ["sh", "-c", "(umask 077 && mkdir -p \"$1\") && chmod 700 \"$1\" && cd \"$1\" && shift && exec \"$@\" 2>&1", "sh", String(dir)].concat(a.argv),
+  var limit = typeof timeoutSeconds === "number" && isFinite(timeoutSeconds) && timeoutSeconds > 0
+    ? Math.floor(timeoutSeconds) : AGENT_TIMEOUT_SECONDS
+  return { command: ["sh", "-c", AGENT_START_SCRIPT, "sh", String(dir), String(limit),
+      String(MAX_AGENT_OUTPUT_BYTES + 1), OUTPUT_CAP_SCRIPT].concat(a.argv),
     stdin: a.stdin }
+}
+
+// Appends one streamed stdout line to the answer -> { output, bytes, over }.
+// `bytes` is the UTF-8 size so far; once a line would pass
+// MAX_AGENT_OUTPUT_BYTES the answer is left as it was and `over` is set.
+function agentOutputAppend(output, bytes, line) {
+  var prev = String(output || "")
+  var add = (prev === "" ? "" : "\n") + String(line)
+  var total = (toNumber(bytes) || 0) + utf8Length(add)
+  if (total > MAX_AGENT_OUTPUT_BYTES) return { output: prev, bytes: toNumber(bytes) || 0, over: true }
+  return { output: prev + add, bytes: total, over: false }
+}
+
+// Longest prefix of `text` within `maxBytes` UTF-8 bytes, never splitting a
+// surrogate pair.
+function truncateUtf8(text, maxBytes) {
+  var s = String(text || "")
+  if (!responseTooLarge(s, maxBytes)) return s
+  var n = 0
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i)
+    var size = c < 0x80 ? 1 : c < 0x800 ? 2 : (c >= 0xD800 && c <= 0xDBFF) ? 4 : 3
+    if (n + size > maxBytes) return s.slice(0, i)
+    n += size
+    if (size === 4) i++
+  }
+  return s
+}
+
+// The agent's answer is untrusted text shown with Text.MarkdownText. Qt loads
+// images (`![](url)`, reference images) and inline HTML (`<img src>`) as soon
+// as the text is laid out, so neutralize both before rendering: `<` becomes
+// the entity `&lt;` (no raw HTML or `<url>` autolinks), and the `!` that
+// opens image syntax becomes `&#33;`, leaving an ordinary link the user may
+// click. Entities never form Markdown syntax, so `\![`, `&#33;[` or
+// `&lt;img` in the input stay literal too. Code spans show these entities as
+// written; that is the accepted cost of not parsing Markdown here.
+function agentMarkdown(text) {
+  return String(text || "").replace(/</g, "&lt;").replace(/!\[/g, "&#33;[")
+}
+
+// A link the user clicked in an answer: only absolute http(s) URLs are
+// handed to xdg-open; anything else (file:, custom schemes) is ignored.
+function agentLinkUrl(link) {
+  var s = String(link || "")
+  return /^https?:\/\/[^\s\u0000-\u001f\u007f]+$/i.test(s) && s.length <= 2048 ? s : ""
 }
 
 // Watchlists and the quote cache are private, but FileView's QSaveFile creates
@@ -3211,6 +3289,12 @@ if (typeof module !== "undefined") {
     agentPrompt: agentPrompt,
     agentArgv: agentArgv,
     agentCommand: agentCommand,
+    AGENT_TIMEOUT_SECONDS: AGENT_TIMEOUT_SECONDS,
+    MAX_AGENT_OUTPUT_BYTES: MAX_AGENT_OUTPUT_BYTES,
+    agentOutputAppend: agentOutputAppend,
+    truncateUtf8: truncateUtf8,
+    agentMarkdown: agentMarkdown,
+    agentLinkUrl: agentLinkUrl,
     privateStorageCommand: privateStorageCommand,
     exportCommand: exportCommand,
     agentFileName: agentFileName,
