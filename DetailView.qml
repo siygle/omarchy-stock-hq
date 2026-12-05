@@ -58,7 +58,8 @@ Column {
     if (runner.blocked) return t("detail.busyScreener", "Agent busy generating a watchlist from a prompt")
     var r = result
     if (!r) return t("detail.pickPrompt", "Pick a prompt to analyse %1 with the local agent", [quote ? quote.symbol : ""])
-    // The stored prompt name stays as saved; built-in names show translated.
+    // Built-in names show translated; anything else is file data, reduced to
+    // plain characters before it reaches the status line.
     var name = Model.agentPresetLabel(r.prompt || "Analysis", function(k, f) { return detail.t(k, f) })
     var when = r.at ? dateText(new Date(r.at), "dayMonthTime") : ""
     if (r.status === "running") return t("detail.running", "Running %1… %2", [name, runner.elapsedFor(quote.symbol)])
@@ -446,6 +447,8 @@ Column {
       anchors.right: statusActions.left
       anchors.rightMargin: Style.space(8)
       anchors.verticalCenter: parent.verticalCenter
+      // statusText() carries the cached prompt name, which is file data.
+      textFormat: Text.PlainText
       text: detail.statusText()
       elide: Text.ElideRight
       color: detail.result && detail.result.status === "error" ? detail.stocks.urgentForeground : detail.stocks.mutedForeground

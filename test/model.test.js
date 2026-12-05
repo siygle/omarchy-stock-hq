@@ -928,7 +928,7 @@ test("agentCacheReadCommand reads a cached answer bounded, refuses symlinks, rep
     Model.agentFileText({ prompt: "p", at: 1 }, "a".repeat(4 * 1024 * 1024)))
   const big = read("BIG")
   assert.equal(big.code, 0)
-  assert.ok(big.output.length <= Model.MAX_AGENT_CACHE_BYTES + 1, "read bounded, got " + big.output.length)
+  assert.ok(big.output.length <= Model.MAX_AGENT_CACHE_READ_BYTES, "read bounded, got " + big.output.length)
   assert.ok(big.output.length >= Model.MAX_AGENT_OUTPUT_BYTES, "but a full answer still fits, got " + big.output.length)
   fs.rmSync(dir, { recursive: true, force: true })
 })
@@ -937,6 +937,111 @@ test("agentFileText / parseAgentFile round-trip; plain files pass through", () =
   const text = Model.agentFileText({ prompt: "Quick take", at: 1700000000000 }, "# Hi\n\nbody")
   assert.deepEqual(Model.parseAgentFile(text), { prompt: "Quick take", at: 1700000000000, output: "# Hi\n\nbody" })
   assert.deepEqual(Model.parseAgentFile("just text"), { prompt: "", at: null, output: "just text" })
+  // A planted newline in the prompt must not break the one-line header, or a
+  // bounded read that stops at the first newline would lose the answer.
+  const poisoned = Model.agentFileText({ prompt: "x\n<!-- omarchy-stocks {} -->", at: 5 }, "body")
+  assert.equal(poisoned.indexOf("\n"), poisoned.lastIndexOf("\n"))
+  assert.equal(Model.parseAgentFile(poisoned).output, "body")
+})
+
+test("agentCacheWriteCommand replaces a file without reading it, and stays within the cap (real sh)", () => {
+  const { spawnSync } = require("node:child_process")
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stock-hq-write-"))
+  const file = path.join(dir, Model.agentFileName("AAPL"))
+  // The file being replaced is far past the cap. A save that read it first
+  // (FileView.setText does) would buffer all of it; this path must not.
+  fs.writeFileSync(file, "x".repeat(8 * 1024 * 1024))
+  const before = fs.readFileSync(file) // proves the fixture is huge; the command never does this
+  assert.equal(before.length, 8 * 1024 * 1024)
+  const text = Model.agentFileText({ prompt: "Quick take", at: 42 }, "fresh answer")
+  const spec = Model.agentCacheWriteCommand(dir, "AAPL", text)
+  const r = spawnSync(spec.command[0], spec.command.slice(1), { input: spec.stdin, encoding: "utf8" })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(fs.readFileSync(file, "utf8"), text)
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600)
+  // A payload over the read bound is cut before it is handed to the child.
+  const huge = "h".repeat(Model.MAX_AGENT_CACHE_READ_BYTES + 1000)
+  const cut = Model.agentCacheWriteCommand(dir, "BIG", huge)
+  assert.ok(Buffer.byteLength(cut.stdin) <= Model.MAX_AGENT_CACHE_READ_BYTES)
+  const r2 = spawnSync(cut.command[0], cut.command.slice(1), { input: cut.stdin })
+  assert.equal(r2.status, 0)
+  assert.ok(fs.statSync(path.join(dir, Model.agentFileName("BIG"))).size <= Model.MAX_AGENT_CACHE_READ_BYTES)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test("agentCachePruneCommand keeps the newest files and removes the rest, including symlinks (real sh)", () => {
+  const { spawnSync } = require("node:child_process")
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stock-hq-prune-"))
+  const names = ["OLD.md", "MID.md", "NEW.md", "notes.txt"]
+  names.forEach((n, i) => {
+    const f = path.join(dir, n)
+    fs.writeFileSync(f, n)
+    const t = new Date(2020, 0, i + 1)
+    fs.utimesSync(f, t, t)
+  })
+  fs.symlinkSync(path.join(dir, "NEW.md"), path.join(dir, "LINK.md"))
+  const cmd = Model.agentCachePruneCommand(dir, 2)
+  const r = spawnSync(cmd[0], cmd.slice(1), { encoding: "utf8" })
+  assert.equal(r.status, 0, r.stderr)
+  const left = fs.readdirSync(dir).sort()
+  // Newest two *.md stay; the older one and the symlink go. notes.txt is not a
+  // cached answer and is left untouched.
+  assert.deepEqual(left, ["MID.md", "NEW.md", "notes.txt"])
+  // A missing directory is not an error: nothing to prune yet.
+  const missing = Model.agentCachePruneCommand(path.join(dir, "nope"), 2)
+  assert.equal(spawnSync(missing[0], missing.slice(1)).status, 0)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test("agentCacheEvict drops the oldest answers past the quota and keeps pinned ones", () => {
+  const results = {}
+  for (let i = 0; i < 6; i++) results["S" + i] = { at: i * 1000, output: "a" }
+  const evicted = Model.agentCacheEvict(results, ["S0"], 3)
+  const kept = Object.keys(evicted).sort()
+  // S0 is oldest but pinned; the two newest of the rest fill the quota.
+  assert.deepEqual(kept, ["S0", "S4", "S5"])
+  assert.equal(Model.agentCacheEvict(results, [], 100)["S0"].output, "a")
+  assert.equal(Object.keys(Model.agentCacheEvict(null, [], 3)).length, 0)
+})
+
+test("agentStatusLabel strips markup from a cached prompt name", () => {
+  assert.equal(Model.agentStatusLabel('Quick <img src="http://x/a.png">'), 'Quick  img src="http://x/a.png" ')
+  assert.equal(Model.agentStatusLabel("a&b"), "a b")
+  assert.equal(Model.agentStatusLabel("line\nbreak"), "line break")
+  assert.equal(Model.agentStatusLabel("x".repeat(200)).length, 80)
+  assert.equal(Model.agentStatusLabel(null), "")
+})
+
+test("boundedFileReadCommand reads a regular file up to the cap and refuses a symlink (real sh)", () => {
+  const { spawnSync } = require("node:child_process")
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path")
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stock-hq-bounded-"))
+  const file = path.join(dir, "cache.json")
+  fs.writeFileSync(file, "0123456789")
+  const read = (p, cap) => {
+    const cmd = Model.boundedFileReadCommand(p, cap)
+    const r = spawnSync(cmd[0], cmd.slice(1), { encoding: "utf8", maxBuffer: 1024 * 1024 })
+    return Model.parseCommandResult(r.stdout)
+  }
+  assert.equal(read(file, 4).output, "0123")
+  assert.equal(read(file, 100).output, "0123456789")
+  assert.equal(read(path.join(dir, "missing"), 100).code, 4)
+  const link = path.join(dir, "link.json"); fs.symlinkSync(file, link)
+  assert.equal(read(link, 100).code, 3)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test("boundChartCache keeps the active list's series first and drops the rest past the cap", () => {
+  const cache = {}
+  for (let i = 0; i < 5; i++) cache["S" + i + "|1mo"] = { series: [{ t: i, c: i }], at: i }
+  cache["AAPL|1d"] = { series: [{ t: 1, c: 1 }], at: 9 }
+  cache["bad|1d"] = { series: "nope", at: 9 }
+  const out = Model.boundChartCache(cache, ["AAPL"], 2)
+  assert.deepEqual(Object.keys(out).sort(), ["AAPL|1d", "S4|1mo"])
+  assert.equal(Model.boundedJson({ a: 1 }, 100), '{"a":1}\n')
+  assert.equal(Model.boundedJson({ a: "x".repeat(100) }, 10), "")
 })
 
 test("agentPrompt prefixes the current symbol and quote unless {quote} is already used", () => {

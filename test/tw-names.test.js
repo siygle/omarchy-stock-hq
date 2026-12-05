@@ -129,6 +129,9 @@ test("fetch command: fixed exchange URLs, bounded by timeout, size and head", ()
 test("panel wiring: separate cache file, views draw displayName, data keeps quote.name", () => {
   const panel = fs.readFileSync(path.join(root, "Panel.qml"), "utf8")
   assert.match(panel, /twNamesPath: cacheDir \+ "\/tw-names\.json"/)
+  // Startup reads the name cache through a capped command, not FileView.
+  assert.match(panel, /readTwNames\(\)/)
+  assert.match(panel, /id: twNamesFile[\s\S]*?blockAllReads: true/)
   assert.match(panel, /privateStorageCommand\(\[root\.cacheDir, root\.watchlistsDir\], \[root\.watchlistsPath, root\.cachePath, root\.twNamesPath\]\)/)
   assert.match(panel, /function displayName\(quote\) \{\s*return Model\.displayName\(quote, root\.uiLanguage, root\.twNameLookup\)/)
   assert.doesNotMatch(panel, /\.name\s*=\s*[^=]*displayName/)

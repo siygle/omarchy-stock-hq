@@ -83,6 +83,68 @@ TestCase {
   assert.equal(hits.includes("chip.png"), false, "image fetch log:\n" + hits)
 })
 
+test("the cached prompt label renders as plain text and does not fetch its image", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stock-hq-status-"))
+  const hitLog = path.join(dir, "hits.log")
+  const portFile = path.join(dir, "port")
+  const serverPath = path.join(dir, "server.js")
+  fs.writeFileSync(serverPath, `
+const http = require("http")
+const fs = require("fs")
+const png = Buffer.from(${JSON.stringify(PNG.toString("base64"))}, "base64")
+http.createServer((req, res) => {
+  fs.appendFileSync(${JSON.stringify(hitLog)}, req.url + "\\n")
+  res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.length })
+  res.end(png)
+}).listen(0, "127.0.0.1", function() { fs.writeFileSync(${JSON.stringify(portFile)}, String(this.address().port)) })
+`)
+  const server = spawn(process.execPath, [serverPath], { stdio: "ignore" })
+  const started = Date.now()
+  while (!fs.existsSync(portFile)) {
+    if (Date.now() - started > 3000) throw new Error("local image server did not start")
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20)
+  }
+  const url = "http://127.0.0.1:" + fs.readFileSync(portFile, "utf8").trim() + "/status.png"
+  const label = 'Saved <img src="' + url + '">'
+  const qmlPath = path.join(dir, "status.qml")
+  fs.writeFileSync(qmlPath, `
+import QtQuick
+import QtTest
+
+TestCase {
+  name: "StatusLabel"
+  when: windowShown
+  visible: true
+  width: 640
+  height: 80
+
+  Text { id: safe; textFormat: Text.PlainText; text: ${JSON.stringify(label)} }
+  Text { id: raw; y: 30; text: ${JSON.stringify(label)} }
+
+  function test_plainLabelLoadsNothing() {
+    wait(600)
+    compare(safe.text, ${JSON.stringify(label)})
+    verify(safe.implicitWidth > 0)
+  }
+}
+`)
+  const run = spawnSync("/usr/lib/qt6/bin/qmltestrunner", ["-input", qmlPath, "-o", "-,txt"], {
+    env: Object.assign({}, process.env, {
+      QT_QPA_PLATFORM: "offscreen",
+      XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR || "/tmp/runtime-ubuntu"
+    }),
+    encoding: "utf8",
+    timeout: 20000
+  })
+  server.kill()
+  const hits = fs.existsSync(hitLog) ? fs.readFileSync(hitLog, "utf8") : ""
+  assert.equal(run.status, 0, (run.stdout || "") + "\n" + (run.stderr || ""))
+  assert.ok(hits.includes("/status.png"), "control did not fetch; harness blind:\n" + hits)
+  const count = hits.split("/status.png").length - 1
+  assert.equal(count, 1, "plain label also fetched:\n" + hits)
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
 test("agent answers render as Markdown without fetching images or inline HTML", () => {
   const Model = require("../Model.js")
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "stock-hq-md-"))

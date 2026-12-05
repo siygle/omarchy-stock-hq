@@ -8,7 +8,8 @@ import "Model.js" as Model
 // answer per symbol under ~/.cache/omarchy-stocks/agent/<SYMBOL>.md so it
 // survives a shell restart. The run is bounded by Model.agentCommand (wall
 // time and output bytes); an answer that reaches MAX_AGENT_OUTPUT_BYTES is
-// stopped, kept as far as it got, and marked truncated.
+// stopped, kept as far as it got, and marked truncated. Only the newest
+// MAX_AGENT_CACHE_FILES answers are kept, on disk and in `results`.
 Item {
   id: runner
   visible: false
@@ -37,7 +38,9 @@ Item {
     for (var p in prev) entry[p] = prev[p]
     for (var q in patch) entry[q] = patch[q]
     next[symbol] = entry
-    results = next
+    // Visited answers stay only up to the on-disk quota. The open symbol and
+    // a run still streaming are pinned, so closing one view frees its answer.
+    results = Model.agentCacheEvict(next, [symbol, runningSymbol], Model.MAX_AGENT_CACHE_FILES)
   }
 
   function resultFor(symbol) {
@@ -91,8 +94,11 @@ Item {
       : "error"
     setResult(symbol, { status: status, exitCode: exitCode })
     if (status === "done" && String(r.output || "").replace(/\s+/g, "") !== "") {
-      writer.path = cacheDir + "/" + Model.agentFileName(symbol)
-      writer.setText(Model.agentFileText({ prompt: r.prompt, at: r.at }, r.output))
+      // Rename a fresh file over the old one. FileView.setText would load the
+      // replaced file first, which is exactly the unbounded read a save must
+      // not do.
+      writer.start(Model.agentCacheWriteCommand(cacheDir, symbol,
+        Model.agentFileText({ prompt: r.prompt, at: r.at }, r.output)))
     }
     runningSymbol = ""
   }
@@ -146,8 +152,23 @@ Item {
     }
   }
 
-  FileView {
+  // Writes one answer, then drops cache files past the quota. Both are
+  // bounded in the child; neither reads an existing file into this process.
+  // `prunes` counts finished writes plus one for startup; the pruner starts
+  // once per count. Its command is fixed, so a running prune is never
+  // retargeted, and a write that finishes during a prune is caught up after.
+  property int prunes: 1
+
+  StdinProcess {
     id: writer
-    printErrors: false
+    onExited: runner.prunes++
+  }
+
+  Process {
+    id: pruner
+    property int started: 0
+    command: Model.agentCachePruneCommand(runner.cacheDir, Model.MAX_AGENT_CACHE_FILES)
+    Component.onCompleted: Qt.callLater(function() { if (!running) { started = runner.prunes; running = true } })
+    onRunningChanged: if (!running && started < runner.prunes) { started = runner.prunes; running = true }
   }
 }

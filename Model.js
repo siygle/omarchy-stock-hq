@@ -1385,9 +1385,17 @@ var AGENT_PRESET_LABEL_KEYS = {
 
 function agentPresetLabel(name, t) {
   var s = String(name === null || name === undefined ? "" : name)
-  if (!Object.prototype.hasOwnProperty.call(AGENT_PRESET_LABEL_KEYS, s)) return s
+  if (!Object.prototype.hasOwnProperty.call(AGENT_PRESET_LABEL_KEYS, s)) return agentStatusLabel(s)
   var key = AGENT_PRESET_LABEL_KEYS[s]
   return formatMessage(uiMessage(key), t)
+}
+
+// A prompt name saved in the answer cache is untrusted text, and the detail
+// status line is a Text item. AutoText (the default) would treat
+// "<img src=...>" in that name as rich text and load it, so anything that is
+// not a known preset is reduced to plain characters before it is shown.
+function agentStatusLabel(name) {
+  return String(name || "").replace(/[<>&]/g, " ").replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 80)
 }
 
 // Dates follow the UI language (Qt locale names for Date.toLocaleString).
@@ -1939,6 +1947,58 @@ function gistBody(file, watchlists) {
 // races). Values reach the script only as positional args.
 // `maxBytes` (optional) caps what reaches the shell: the wrapper's output is
 // cut in the child process, one byte past the limit plus the status line.
+// Quote cache and the Taiwan name cache are private files the panel reads at
+// startup. FileView loads a whole file before onLoaded can reject it, so these
+// reads go through a capped command instead: head -c closes the pipe at the
+// bound, and a symlink or non-regular file is refused (exit 3). A missing file
+// is exit 4, the same convention as a cached answer.
+var MAX_QUOTE_CACHE_BYTES = 2 * 1024 * 1024
+var MAX_TW_NAMES_FILE_BYTES = TW_NAMES_MAX_BYTES
+// Chart series kept in the quote cache: the ranges on screen for the symbols
+// of the active list. Older ranges and symbols no longer watched are dropped
+// before the file is written, so the cache cannot grow with every visit.
+var MAX_QUOTE_CACHE_SERIES = 64
+
+function boundChartCache(cache, symbols, maxSeries) {
+  var src = cache && typeof cache === "object" ? cache : {}
+  var cap = validLength(maxSeries) && maxSeries > 0 ? maxSeries : MAX_QUOTE_CACHE_SERIES
+  var wanted = {}
+  var list = symbols || []
+  for (var i = 0; i < list.length; i++) wanted[String(list[i]).toUpperCase()] = true
+  var kept = []
+  var rest = []
+  for (var key in src) {
+    if (!Object.prototype.hasOwnProperty.call(src, key)) continue
+    var entry = src[key]
+    if (!entry || typeof entry !== "object" || !Array.isArray(entry.series)) continue
+    if (entry.series.length > MAX_SERIES_POINTS) continue
+    var symbol = String(key).split("|")[0].toUpperCase()
+    var row = { key: key, at: toNumber(entry.at) || 0, entry: { series: entry.series, at: toNumber(entry.at) || 0 } }
+    if (wanted[symbol]) kept.push(row)
+    else rest.push(row)
+  }
+  kept.sort(function(a, b) { return b.at - a.at })
+  rest.sort(function(a, b) { return b.at - a.at })
+  var out = {}
+  var rows = kept.concat(rest)
+  for (var j = 0; j < rows.length && j < cap; j++) out[rows[j].key] = rows[j].entry
+  return out
+}
+
+// JSON for a file that must stay within `maxBytes`. The payload is already
+// bounded (watchlist clamps, series caps); this is the last check before a
+// write, and a payload that still does not fit is not written at all.
+function boundedJson(value, maxBytes) {
+  var text = JSON.stringify(value) + "\n"
+  return utf8Length(text) <= maxBytes ? text : ""
+}
+
+function boundedFileReadCommand(path, maxBytes) {
+  var cap = validLength(maxBytes) && maxBytes > 0 ? maxBytes : MAX_QUOTE_CACHE_BYTES
+  return ghCommand("f=\"$1\"; [ -L \"$f\" ] && exit 3; [ -e \"$f\" ] || exit 4; [ -f \"$f\" ] || exit 3; head -c \"$2\" -- \"$f\"",
+    [String(path), String(cap)], cap)
+}
+
 function ghCommand(script, args, maxBytes) {
   var cap = validLength(maxBytes) && maxBytes > 0 ? " | head -c " + (maxBytes + 1 + 16) : ""
   return ["sh", "-c", "out=$({ " + script + "; } 2>&1); code=$?; printf '%s\\n%s' \"$code\" \"$out\"" + cap, "sh"].concat(args || [])
@@ -2264,10 +2324,12 @@ function agentFileName(symbol) {
 }
 
 // Cached analysis file: one HTML-comment header line carrying the run's
-// metadata, then the agent's raw output.
+// metadata, then the agent's raw output. The header is a single line so a
+// bounded read can stop at the first newline and still parse it.
 function agentFileText(meta, output) {
   var m = meta || {}
-  return "<!-- omarchy-stocks " + JSON.stringify({ prompt: String(m.prompt || ""), at: toNumber(m.at) }) + " -->\n" + String(output || "")
+  var prompt = String(m.prompt || "").replace(/[\r\n]/g, " ")
+  return "<!-- omarchy-stocks " + JSON.stringify({ prompt: prompt, at: toNumber(m.at) }) + " -->\n" + String(output || "")
 }
 
 function parseAgentFile(text) {
@@ -2287,9 +2349,83 @@ function parseAgentFile(text) {
 // atomically with the exit code via parseCommandResult.
 var MAX_AGENT_CACHE_BYTES = MAX_AGENT_OUTPUT_BYTES + 1024  // output cap plus the header line
 
+// One file's read bound: the body cap plus one header line. A header is one
+// JSON object of a prompt and a timestamp, so this is far more than any file
+// this plugin writes, and a planted multi-megabyte header is cut here.
+var MAX_AGENT_CACHE_READ_BYTES = MAX_AGENT_CACHE_BYTES + 8192
+
 function agentCacheReadCommand(dir, symbol) {
   return ghCommand("f=\"$1/$2\"; [ -L \"$f\" ] && exit 3; [ -e \"$f\" ] || exit 4; [ -f \"$f\" ] || exit 3; head -c \"$3\" -- \"$f\"",
-    [String(dir), agentFileName(symbol), String(MAX_AGENT_CACHE_BYTES + 1)], MAX_AGENT_CACHE_BYTES + 1)
+    [String(dir), agentFileName(symbol), String(MAX_AGENT_CACHE_READ_BYTES)], MAX_AGENT_CACHE_READ_BYTES)
+}
+
+// Writes one answer without reading the file it replaces. FileView.setText
+// compares against the file's current contents and loads the whole file to do
+// it, so an oversized cache from a release before the output cap would be
+// buffered on every save. This creates a private temp file, writes at most $3
+// bytes, and renames it over the target; the old inode is never opened.
+var AGENT_CACHE_WRITE_SCRIPT = "dir=$1; name=$2; max=$3\n" +
+  "(umask 077 && mkdir -p -- \"$dir\") && chmod 700 -- \"$dir\" || exit 1\n" +
+  "cd -P -- \"$dir\" || exit 1\n" +
+  "tmp=$(mktemp -- \"./.omarchy-stocks.XXXXXX\") || exit 1\n" +
+  "trap 'rm -f -- \"$tmp\"' EXIT\n" +
+  "head -c \"$max\" > \"$tmp\" && [ \"$(wc -c < \"$tmp\")\" -le \"$max\" ] || exit 1\n" +
+  "chmod 600 -- \"$tmp\" && mv -fT -- \"$tmp\" \"$name\" || exit 1\n" +
+  "trap - EXIT"
+
+function agentCacheWriteCommand(dir, symbol, text) {
+  var body = String(text || "")
+  var bytes = utf8Length(body)
+  if (bytes > MAX_AGENT_CACHE_READ_BYTES) {
+    body = truncateUtf8(body, MAX_AGENT_CACHE_READ_BYTES)
+    bytes = utf8Length(body)
+  }
+  return {
+    command: ["sh", "-c", AGENT_CACHE_WRITE_SCRIPT, "sh", String(dir), agentFileName(symbol), String(bytes)],
+    stdin: body
+  }
+}
+
+// How many answers stay on disk and in the session map. Each file is at most
+// one capped answer, so the directory's total is bounded by this count; the
+// oldest files (by mtime) past it are removed. Visited answers in memory are
+// evicted the same way, oldest first, except the symbol on screen and the one
+// whose run is still streaming.
+var MAX_AGENT_CACHE_FILES = 24
+
+function agentCachePruneCommand(dir, keep) {
+  var n = validLength(keep) && keep > 0 ? keep : MAX_AGENT_CACHE_FILES
+  // Newest n regular *.md files stay. -printf is coreutils; find -exec rm
+  // removes the rest. A symlink is not -type f, so it is removed too.
+  var script = "dir=$1; keep=$2; [ -d \"$dir\" ] || exit 0; cd -P -- \"$dir\" || exit 1\n" +
+    "find . -maxdepth 1 -type f -name '*.md' -printf '%T@ %f\\n' | sort -nr | awk -v n=\"$keep\" 'NR>n { print substr($0, index($0, \" \") + 1) }' > .prune-list || exit 1\n" +
+    "while IFS= read -r f; do rm -f -- \"$f\"; done < .prune-list; rm -f -- .prune-list\n" +
+    "find . -maxdepth 1 -type l -name '*.md' -exec rm -f -- {} +"
+  return ["sh", "-c", script, "sh", String(dir), String(n)]
+}
+
+// Session map -> the symbols worth keeping, oldest answers dropped first.
+// `pinned` (the open symbol, the running symbol) always stays.
+function agentCacheEvict(results, pinned, keep) {
+  var n = validLength(keep) && keep > 0 ? keep : MAX_AGENT_CACHE_FILES
+  var map = results && typeof results === "object" ? results : {}
+  var held = {}
+  var list = pinned || []
+  for (var i = 0; i < list.length; i++) {
+    var s = String(list[i] || "")
+    if (s !== "" && map[s]) held[s] = true
+  }
+  var entries = []
+  for (var k in map) {
+    if (!Object.prototype.hasOwnProperty.call(map, k) || held[k]) continue
+    entries.push({ symbol: k, at: toNumber(map[k] && map[k].at) || 0 })
+  }
+  entries.sort(function(a, b) { return b.at - a.at })
+  var room = n - Object.keys(held).length
+  var next = {}
+  for (var h in held) next[h] = map[h]
+  for (var j = 0; j < entries.length && j < room; j++) next[entries[j].symbol] = map[entries[j].symbol]
+  return next
 }
 
 // Controls.TextField is a QQuickTextInput. Its constructor connects
@@ -3293,6 +3429,12 @@ if (typeof module !== "undefined") {
     serializeWatchlists: serializeWatchlists,
     watchlistsKey: watchlistsKey,
     gistBody: gistBody,
+    MAX_QUOTE_CACHE_BYTES: MAX_QUOTE_CACHE_BYTES,
+    MAX_QUOTE_CACHE_SERIES: MAX_QUOTE_CACHE_SERIES,
+    MAX_TW_NAMES_FILE_BYTES: MAX_TW_NAMES_FILE_BYTES,
+    boundChartCache: boundChartCache,
+    boundedJson: boundedJson,
+    boundedFileReadCommand: boundedFileReadCommand,
     ghCommand: ghCommand,
     parseCommandResult: parseCommandResult,
     commandError: commandError,
@@ -3320,7 +3462,12 @@ if (typeof module !== "undefined") {
     agentFileText: agentFileText,
     parseAgentFile: parseAgentFile,
     MAX_AGENT_CACHE_BYTES: MAX_AGENT_CACHE_BYTES,
+    MAX_AGENT_CACHE_READ_BYTES: MAX_AGENT_CACHE_READ_BYTES,
     agentCacheReadCommand: agentCacheReadCommand,
+    agentCacheWriteCommand: agentCacheWriteCommand,
+    MAX_AGENT_CACHE_FILES: MAX_AGENT_CACHE_FILES,
+    agentCachePruneCommand: agentCachePruneCommand,
+    agentCacheEvict: agentCacheEvict,
     listPageLive: listPageLive,
     detailPageLive: detailPageLive,
     settingsPageLive: settingsPageLive,
@@ -3369,6 +3516,7 @@ if (typeof module !== "undefined") {
     localizeText: localizeText,
     errorLabel: errorLabel,
     agentPresetLabel: agentPresetLabel,
+    agentStatusLabel: agentStatusLabel,
     uiLocaleName: uiLocaleName,
     dateFormat: dateFormat,
     pluralKey: pluralKey,

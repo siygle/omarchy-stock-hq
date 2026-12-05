@@ -225,7 +225,7 @@ Panel {
     var merged = Model.mergeTwNameFetch(twNamesCache, text, Date.now())
     if (!merged.changed) return
     twNamesCache = merged.cache
-    twNamesFile.setText(JSON.stringify(merged.cache) + "\n")
+    twNamesFile.setText(Model.boundedJson(merged.cache, Model.MAX_TW_NAMES_FILE_BYTES))
   }
 
   // Dates follow the UI language: "Tue 14:05" / "週二 14:05".
@@ -678,6 +678,9 @@ Panel {
   function loadCache(raw) {
     if (cacheLoaded) return
     cacheLoaded = true
+    // A read that came back over the cap was cut mid-JSON; drop it rather than
+    // parsing a partial document. The next refresh rewrites a bounded file.
+    if (Model.responseTooLarge(String(raw || ""), Model.MAX_QUOTE_CACHE_BYTES)) return
     var parsed = null
     try { parsed = JSON.parse(String(raw || "")) } catch (e) { parsed = null }
     if (!parsed || parsed.version !== 1) return
@@ -707,7 +710,7 @@ Panel {
       lastUpdated: lastUpdated ? lastUpdated.getTime() : null,
       quotes: quotes,
       rates: rates,
-      chartCache: chartCache
+      chartCache: Model.boundChartCache(chartCache, symbols, Model.MAX_QUOTE_CACHE_SERIES)
     }
   }
 
@@ -1083,7 +1086,7 @@ Panel {
     cacheLoaded = false
     fetchProc.running = false
     if (view === "detail" && symbols.indexOf(detailSymbol) === -1) view = "list"
-    Qt.callLater(function() { cacheFile.reload(); root.startFetch(); root.maybeFetchTwNames() })
+    Qt.callLater(function() { root.readCache(); root.startFetch(); root.maybeFetchTwNames() })
   }
   // A switch to zh-TW may need the Taiwan name lists.
   onUiLanguageChanged: maybeFetchTwNames()
@@ -1112,22 +1115,53 @@ Panel {
     onLoadFailed: root.loadWatchlists("")
   }
 
+  // Writes only. Reads go through cacheReader/twNamesReader: FileView loads a
+  // whole file before onLoaded can reject it, and both files are untrusted
+  // leftovers (an older release, or anything else that can write the path).
   FileView {
     id: cacheFile
     path: root.cachePath
+    preload: false
+    blockAllReads: true
     atomicWrites: true
     printErrors: false
-    onLoaded: root.loadCache(text())
-    onLoadFailed: root.loadCache("")
   }
 
   FileView {
     id: twNamesFile
     path: root.twNamesPath
+    preload: false
+    blockAllReads: true
     atomicWrites: true
     printErrors: false
-    onLoaded: root.loadTwNames(text())
-    onLoadFailed: root.loadTwNames("")
+  }
+
+  function readCache() {
+    cacheReader.command = Model.boundedFileReadCommand(root.cachePath, Model.MAX_QUOTE_CACHE_BYTES)
+    cacheReader.running = true
+  }
+
+  function readTwNames() {
+    twNamesReader.command = Model.boundedFileReadCommand(root.twNamesPath, Model.MAX_TW_NAMES_FILE_BYTES)
+    twNamesReader.running = true
+  }
+
+  Process {
+    id: cacheReader
+    stdout: StdioCollector { id: cacheReaderOut; waitForEnd: true }
+    onExited: {
+      var res = Model.parseCommandResult(cacheReaderOut.text)
+      root.loadCache(res.code === 0 ? res.output : "")
+    }
+  }
+
+  Process {
+    id: twNamesReader
+    stdout: StdioCollector { id: twNamesReaderOut; waitForEnd: true }
+    onExited: {
+      var res = Model.parseCommandResult(twNamesReaderOut.text)
+      root.loadTwNames(res.code === 0 ? res.output : "")
+    }
   }
 
   // Fixed exchange URLs; output is parsed per source and bounded in Model.
@@ -1142,7 +1176,7 @@ Panel {
   Timer {
     id: cacheSaveTimer
     interval: 300
-    onTriggered: cacheFile.setText(JSON.stringify(root.cachePayload()) + "\n")
+    onTriggered: cacheFile.setText(Model.boundedJson(root.cachePayload(), Model.MAX_QUOTE_CACHE_BYTES))
   }
 
   // Is stock-hq-app installed? Re-probed each time the panel opens.
@@ -1159,7 +1193,7 @@ Panel {
   Process {
     id: storageProc
     command: Model.privateStorageCommand([root.cacheDir, root.watchlistsDir], [root.watchlistsPath, root.cachePath, root.twNamesPath])
-    onExited: Qt.callLater(function() { watchlistsFile.reload(); cacheFile.reload(); twNamesFile.reload(); root.startFetch() })
+    onExited: Qt.callLater(function() { watchlistsFile.reload(); root.readCache(); root.readTwNames(); root.startFetch() })
   }
 
   // An export holds the same private lists: Model.exportCommand writes a

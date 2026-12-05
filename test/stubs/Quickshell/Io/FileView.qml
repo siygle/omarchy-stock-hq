@@ -5,6 +5,9 @@ Item {
   property bool watchChanges: false
   property bool printErrors: false
   property bool atomicWrites: false
+  property bool preload: false
+  property bool blockAllReads: false
+  property bool blockLoading: false
   signal fileChanged
   signal loaded
   signal loadFailed
